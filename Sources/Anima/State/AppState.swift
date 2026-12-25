@@ -44,6 +44,7 @@ final class AppState: ObservableObject {
     private var activeScriptRequestId: String? = nil
     private var activeBibleRequestId: String? = nil
     private var saveWorkItem: DispatchWorkItem? = nil
+    private var chatSaveWorkItem: DispatchWorkItem? = nil
 
     var palette: AnimaPalette {
         AnimaPalette(isDark: config.isDarkMode)
@@ -231,6 +232,45 @@ final class AppState: ObservableObject {
         }
         saveWorkItem = item
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.35, execute: item)
+    }
+
+    /// Updates ONLY director chat messages/session and persists ONLY `.anima/director_chat.json`.
+    /// Prevents chat streaming from ever overwriting `anima.json` or `00_世界观/world_bible.json` modified by AI!
+    func mutateDirectorChatOnly(_ update: (inout DramaProject) -> Void) {
+        guard var proj = currentProject else { return }
+        update(&proj)
+        currentProject = proj
+
+        let msgs = proj.directorMessages
+        let cid = proj.directorConversationId
+        let wsPath = proj.workspacePath
+        chatSaveWorkItem?.cancel()
+        let item = DispatchWorkItem {
+            ProjectStore.shared.saveDirectorChatOnly(messages: msgs, conversationId: cid, workspacePath: wsPath)
+        }
+        chatSaveWorkItem = item
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.25, execute: item)
+    }
+
+    /// Hot-reloads project data (`anima.json`, `00_世界观/world_bible.json`, `01_剧本/`) from disk
+    /// while preserving current in-memory director chat history and conversation ID.
+    func hotReloadProjectDataFromDiskIfChanged(previousFingerprint: String) {
+        guard let cur = currentProject, !cur.workspacePath.isEmpty else { return }
+        let newFP = ProjectStore.shared.projectFilesFingerprint(workspacePath: cur.workspacePath)
+        guard !newFP.isEmpty, newFP != previousFingerprint else { return }
+        let url = URL(fileURLWithPath: cur.workspacePath, isDirectory: true)
+        guard var reloaded = try? ProjectStore.shared.openOrInitializeWorkspace(at: url) else { return }
+        // Preserve the freshest in-memory chat stream and conversationId
+        reloaded.directorMessages = cur.directorMessages
+        reloaded.directorConversationId = cur.directorConversationId
+        currentProject = reloaded
+        if !reloaded.episodes.contains(where: { $0.id == activeEpisodeId }) {
+            activeEpisodeId = reloaded.episodes.first?.id ?? ""
+        }
+        if let rIdx = config.recentWorkspaces.firstIndex(where: { $0.path == reloaded.workspacePath }) {
+            config.recentWorkspaces[rIdx].title = reloaded.title
+        }
+        showToast("已同步 AI 对工作区文件的最新修改")
     }
 
     // MARK: - Episode & Shot Mutations
@@ -804,7 +844,7 @@ final class AppState: ObservableObject {
             createdAt: now + 0.001
         )
 
-        mutateCurrentProject { p in
+        mutateDirectorChatOnly { p in
             p.directorMessages.append(userMsg)
             p.directorMessages.append(assistantMsg)
         }
@@ -812,12 +852,18 @@ final class AppState: ObservableObject {
         let reqId = UUID().uuidString
         activeChatRequestId = reqId
 
+        // Flush any pending user UI edit before AI runs, then snapshot disk fingerprint to detect AI file edits
+        if saveWorkItem != nil {
+            flushSaveImmediately()
+        }
+        let diskFingerprintBeforeAI = ProjectStore.shared.projectFilesFingerprint(workspacePath: proj.workspacePath)
+
         let composedPrompt = """
 【当前 Anima 漫剧工作区上下文】
 \(buildProjectContext())
 ---
 你是 Anima 漫剧工作台的 AI 导演助手，统一使用中文回复。
-你当前工作目录就是用户的漫剧工作文件夹，你可以直接读写 `01_剧本/` 等本地文件。
+你当前工作目录就是用户的漫剧工作文件夹，你可以直接读写 `anima.json`、`00_世界观/world_bible.json`、`00_世界观/world_bible.md`、`01_剧本/` 等本地文件；你修改完成后工作台会自动从磁盘热同步刷新界面（对话期间不会覆盖你的修改）。
 当用户要求生图、生视频、查可灵额度或管理主体库（Elements）时，优先调用已安装的 kling-ai MCP 工具，并在最终回复中清晰贴出生成的图片/视频直链 URL 与 generationId，以便工作台自动捕获并一键回填。
 
 【用户指令】
@@ -845,7 +891,7 @@ final class AppState: ObservableObject {
                         guard let self else { return }
                         switch event {
                         case .meta(let cid):
-                            self.mutateCurrentProject { $0.directorConversationId = cid }
+                            self.mutateDirectorChatOnly { $0.directorConversationId = cid }
                         case .status(let text):
                             self.updateAssistantMessage(id: assistantId) { $0.statusText = text }
                         case .thinking(let delta):
@@ -866,7 +912,7 @@ final class AppState: ObservableObject {
                 self.streamingDirector = false
                 self.activeChatRequestId = nil
                 if !finalRes.conversationId.isEmpty {
-                    self.mutateCurrentProject { $0.directorConversationId = finalRes.conversationId }
+                    self.mutateDirectorChatOnly { $0.directorConversationId = finalRes.conversationId }
                 }
                 self.updateAssistantMessage(id: assistantId) { msg in
                     if !finalRes.content.isEmpty {
@@ -884,6 +930,12 @@ final class AppState: ObservableObject {
                     msg.streaming = false
                     msg.statusText = ""
                 }
+                // Immediately flush chat file and hot-reload any project files modified by AI on disk!
+                if let p = self.currentProject {
+                    ProjectStore.shared.saveDirectorChatOnly(messages: p.directorMessages, conversationId: p.directorConversationId, workspacePath: p.workspacePath)
+                }
+                self.hotReloadProjectDataFromDiskIfChanged(previousFingerprint: diskFingerprintBeforeAI)
+
                 if !finalRes.cancelled, self.config.voiceSpeakReply {
                     let spokenText = finalRes.content.isEmpty
                         ? (self.currentProject?.directorMessages.first(where: { $0.id == assistantId })?.content ?? "")
@@ -900,6 +952,7 @@ final class AppState: ObservableObject {
                     msg.statusText = ""
                     msg.error = error.localizedDescription
                 }
+                self.hotReloadProjectDataFromDiskIfChanged(previousFingerprint: diskFingerprintBeforeAI)
             }
         }
     }
@@ -914,7 +967,7 @@ final class AppState: ObservableObject {
 
     func resetDirectorSession() {
         guard !streamingDirector else { return }
-        mutateCurrentProject { p in
+        mutateDirectorChatOnly { p in
             p.directorConversationId = ""
             p.directorMessages = [
                 DirectorMessage(
@@ -934,7 +987,7 @@ final class AppState: ObservableObject {
     }
 
     private func updateAssistantMessage(id: String, _ update: (inout DirectorMessage) -> Void) {
-        mutateCurrentProject { proj in
+        mutateDirectorChatOnly { proj in
             guard let mIdx = proj.directorMessages.firstIndex(where: { $0.id == id }) else { return }
             update(&proj.directorMessages[mIdx])
         }

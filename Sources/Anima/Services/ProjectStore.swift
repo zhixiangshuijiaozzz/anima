@@ -114,6 +114,11 @@ final class ProjectStore {
                 for i in msgs.indices { msgs[i].streaming = false }
                 proj.directorMessages = msgs
             }
+            if let metaData = try? Data(contentsOf: dotDir.appendingPathComponent("director_meta.json")),
+               let meta = try? JSONSerialization.jsonObject(with: metaData) as? [String: String],
+               let cid = meta["conversationId"], !cid.isEmpty {
+                proj.directorConversationId = cid
+            }
             if let bData = try? Data(contentsOf: root.appendingPathComponent("00_世界观/world_bible.json")),
                let loadedBible = try? decoder.decode(WorldBible.self, from: bData),
                !loadedBible.isEmpty {
@@ -211,9 +216,43 @@ final class ProjectStore {
         if let uData = try? encoder.encode(copy.uploads) {
             try? uData.write(to: dotDir.appendingPathComponent("uploads.json"), options: .atomic)
         }
-        if let cData = try? encoder.encode(copy.directorMessages) {
+        saveDirectorChatOnly(messages: copy.directorMessages, conversationId: copy.directorConversationId, workspacePath: copy.workspacePath)
+    }
+
+    /// Saves ONLY director chat history & conversation ID inside `.anima/`.
+    /// NEVER touches `anima.json`, `00_世界观/`, or `01_剧本/` so AI tool edits on disk are never overwritten!
+    func saveDirectorChatOnly(messages: [DirectorMessage], conversationId: String, workspacePath: String) {
+        guard !workspacePath.isEmpty else { return }
+        let dotDir = URL(fileURLWithPath: workspacePath, isDirectory: true).appendingPathComponent(".anima", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dotDir, withIntermediateDirectories: true)
+        if let cData = try? encoder.encode(messages) {
             try? cData.write(to: dotDir.appendingPathComponent("director_chat.json"), options: .atomic)
         }
+        if let mData = try? JSONSerialization.data(withJSONObject: ["conversationId": conversationId], options: [.prettyPrinted]) {
+            try? mData.write(to: dotDir.appendingPathComponent("director_meta.json"), options: .atomic)
+        }
+    }
+
+    /// Computes a lightweight modification fingerprint across key project files so Anima automatically
+    /// detects and hot-reloads any edits made on disk by the AI Director CLI.
+    func projectFilesFingerprint(workspacePath: String) -> String {
+        guard !workspacePath.isEmpty else { return "" }
+        let root = URL(fileURLWithPath: workspacePath, isDirectory: true)
+        let fm = FileManager.default
+        var candidates: [URL] = [
+            root.appendingPathComponent("anima.json"),
+            root.appendingPathComponent("00_世界观/world_bible.json")
+        ]
+        let scriptDir = root.appendingPathComponent("01_剧本", isDirectory: true)
+        if let items = try? fm.contentsOfDirectory(at: scriptDir, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]) {
+            candidates.append(contentsOf: items.sorted { $0.lastPathComponent < $1.lastPathComponent })
+        }
+        return candidates.compactMap { url -> String? in
+            guard let attrs = try? fm.attributesOfItem(atPath: url.path) else { return nil }
+            let mtime = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            return "\(url.lastPathComponent):\(Int64(mtime * 1000)):\(size)"
+        }.joined(separator: "|")
     }
 
     /// Copies a user-picked local image into the appropriate workspace subfolder so all media stays organized inside the workspace.

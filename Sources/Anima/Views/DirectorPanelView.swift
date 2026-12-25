@@ -179,18 +179,19 @@ struct DirectorPanelView: View {
                 VStack(spacing: 6) {
                     ZStack(alignment: .topLeading) {
                         if state.directorDraftText.isEmpty {
-                            Text("输入指令，点击「语音」口述，或拖入参考图…")
+                            Text("输入指令（Enter 发送 · Shift+Enter 换行），或点击语音口述…")
                                 .font(.system(size: 13.5))
                                 .foregroundStyle(p.muted)
-                                .padding(.top, 5)
-                                .padding(.leading, 5)
+                                .padding(.top, 4)
+                                .padding(.leading, 4)
                                 .allowsHitTesting(false)
                         }
-                        TextEditor(text: $state.directorDraftText)
-                            .font(.system(size: 14))
-                            .foregroundStyle(p.ink)
-                            .scrollContentBackground(.hidden)
-                            .frame(height: max(56, min(280, composerHeight)))
+                        DirectorChatTextView(
+                            text: $state.directorDraftText,
+                            isDark: p.isDark,
+                            onSubmit: { submitPrompt() }
+                        )
+                        .frame(height: max(56, min(280, composerHeight)))
                     }
 
                     HStack(spacing: 6) {
@@ -526,5 +527,100 @@ struct DirectorPanelView: View {
             }
         }
         return matched
+    }
+}
+
+/// Native macOS NSTextView composer supporting Enter to send (IME-safe via `hasMarkedText()`)
+/// and Shift+Enter / Option+Enter for newline.
+private struct DirectorChatTextView: NSViewRepresentable {
+    @Binding var text: String
+    let isDark: Bool
+    let onSubmit: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+
+        let tv = EnterSubmitTextView()
+        tv.delegate = context.coordinator
+        tv.onEnterSubmit = { [weak coord = context.coordinator] in
+            coord?.parent.onSubmit()
+        }
+        tv.isRichText = false
+        tv.importsGraphics = false
+        tv.allowsUndo = true
+        tv.drawsBackground = false
+        tv.isHorizontallyResizable = false
+        tv.isVerticallyResizable = true
+        tv.autoresizingMask = [.width]
+        tv.textContainerInset = NSSize(width: 0, height: 4)
+        tv.textContainer?.widthTracksTextView = true
+        tv.font = NSFont.systemFont(ofSize: 14)
+        applyColors(to: tv)
+        tv.string = text
+
+        scroll.documentView = tv
+        return scroll
+    }
+
+    func updateNSView(_ nsView: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let tv = nsView.documentView as? EnterSubmitTextView else { return }
+        tv.onEnterSubmit = { [weak coord = context.coordinator] in
+            coord?.parent.onSubmit()
+        }
+        applyColors(to: tv)
+        if tv.string != text && !tv.hasMarkedText() {
+            tv.string = text
+            tv.scrollToEndOfDocument(nil)
+        }
+    }
+
+    private func applyColors(to tv: NSTextView) {
+        let color = isDark
+            ? NSColor.white.withAlphaComponent(0.94)
+            : NSColor(calibratedRed: 0.08, green: 0.085, blue: 0.10, alpha: 1.0)
+        tv.textColor = color
+        tv.insertionPointColor = color
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: DirectorChatTextView
+        init(_ parent: DirectorChatTextView) { self.parent = parent }
+
+        func textDidChange(_ notification: Notification) {
+            guard let tv = notification.object as? NSTextView else { return }
+            if parent.text != tv.string {
+                parent.text = tv.string
+            }
+        }
+    }
+
+    final class EnterSubmitTextView: NSTextView {
+        var onEnterSubmit: (() -> Void)?
+
+        override func keyDown(with event: NSEvent) {
+            // Return (36) or Numpad Enter (76)
+            let isReturn = (event.keyCode == 36 || event.keyCode == 76)
+            if isReturn && !hasMarkedText() {
+                let mods = event.modifierFlags.intersection([.shift, .option, .control, .command])
+                if mods.isEmpty || mods == .command {
+                    onEnterSubmit?()
+                    return
+                }
+                // Shift+Enter or Option+Enter inserts a newline
+                insertNewline(nil)
+                return
+            }
+            super.keyDown(with: event)
+        }
     }
 }
