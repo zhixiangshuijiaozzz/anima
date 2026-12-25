@@ -214,9 +214,9 @@ struct StoryboardView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 10)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 4)
 
                 // Storyboard Cards (Pure Elevation + Shadow, Zero Harsh Borders)
                 if ep.shots.isEmpty {

@@ -104,9 +104,9 @@ struct AnimaRootView: View {
                                 .frame(width: max(280, min(680, directorWidth)))
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 2)
-                    .padding(.bottom, 4)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 1)
+                    .padding(.bottom, 3)
                 }
 
                 StatusBarView(state: state)

@@ -19,6 +19,10 @@ struct TopBarView: View {
     var body: some View {
         let p = state.palette
         ZStack {
+            // Blank titlebar drag & native macOS double-click Fill/Zoom area (stays behind buttons)
+            WindowTitlebarDragArea()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
             if state.currentProject != nil {
                 GlassSegmentedPicker(
                     selection: Binding(

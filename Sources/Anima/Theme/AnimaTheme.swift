@@ -214,6 +214,69 @@ struct TransparentTitlebarConfigurator: NSViewRepresentable {
     }
 }
 
+/// Native macOS titlebar blank-area handler:
+/// - Single drag moves the window smoothly.
+/// - Double-click zooms / fills the screen visibleFrame (maximizes to fill desktop while keeping menu bar & Dock, NOT fullscreen Space),
+///   and double-clicking again restores the previous window frame.
+struct WindowTitlebarDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> TitlebarInteractionNSView {
+        TitlebarInteractionNSView()
+    }
+
+    func updateNSView(_ nsView: TitlebarInteractionNSView, context: Context) {}
+
+    final class TitlebarInteractionNSView: NSView {
+        private var savedNormalFrame: NSRect?
+
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func mouseDown(with event: NSEvent) {
+            guard let window = self.window else { return }
+            if event.clickCount == 2 {
+                toggleFillScreen(window: window)
+            } else if event.clickCount == 1 {
+                window.performDrag(with: event)
+            }
+        }
+
+        private func toggleFillScreen(window: NSWindow) {
+            guard !window.styleMask.contains(.fullScreen) else { return }
+            guard let screen = window.screen ?? NSScreen.main else {
+                window.performZoom(nil)
+                return
+            }
+            let visible = screen.visibleFrame
+            let cur = window.frame
+            let isAlreadyFilled =
+                abs(cur.width - visible.width) <= 8 &&
+                abs(cur.height - visible.height) <= 8 &&
+                abs(cur.origin.x - visible.origin.x) <= 8 &&
+                abs(cur.origin.y - visible.origin.y) <= 8
+
+            if isAlreadyFilled {
+                let target: NSRect
+                if let saved = savedNormalFrame,
+                   saved.width < visible.width - 12 || saved.height < visible.height - 12 {
+                    target = saved
+                } else {
+                    let w = min(1440, visible.width * 0.84)
+                    let h = min(860, visible.height * 0.84)
+                    target = NSRect(
+                        x: visible.origin.x + (visible.width - w) / 2,
+                        y: visible.origin.y + (visible.height - h) / 2,
+                        width: w,
+                        height: h
+                    )
+                }
+                window.setFrame(target, display: true, animate: true)
+            } else {
+                savedNormalFrame = cur
+                window.setFrame(visible, display: true, animate: true)
+            }
+        }
+    }
+}
+
 /// Clean Matte Monochrome Canvas (Zero flashy rainbow aurora)
 struct NexusAuroraBackground: View {
     let isDark: Bool

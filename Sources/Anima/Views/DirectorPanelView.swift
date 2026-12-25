@@ -72,9 +72,9 @@ struct DirectorPanelView: View {
                     state.resetDirectorSession()
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 10)
-            .padding(.bottom, 6)
+            .padding(.horizontal, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
 
             // Message Stream
             ScrollViewReader { proxy in
@@ -137,10 +137,10 @@ struct DirectorPanelView: View {
                 invertDelta: true,
                 palette: p
             )
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 10)
 
             // Floating Glass Composer (Shadow-elevated, zero hard border)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
                 if !attachments.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -256,8 +256,8 @@ struct DirectorPanelView: View {
                 .padding(9)
                 .animaInnerCard(p, selected: dropTargeted, cornerRadius: 14)
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 10)
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
                 handleDrop(providers: providers)
             }
