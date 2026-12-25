@@ -2,7 +2,9 @@ import SwiftUI
 
 struct WorldBibleView: View {
     @ObservedObject var state: AppState
-    @State private var section: String = "all" // all | arcs | foreshadowing | relations | factions | culture
+    @State private var section: String = "all" // all | relations | factions | arcs | foreshadowing | culture
+    @State private var viewMode: String = "graph" // graph | cards
+    @State private var listSelection: BibleSelection? = nil
 
     var body: some View {
         let p = state.palette
@@ -16,16 +18,28 @@ struct WorldBibleView: View {
                         selection: $section,
                         options: [
                             GlassOption(id: "all", label: "总览"),
-                            GlassOption(id: "arcs", label: "剧情线 \(bible.storyArcs.count)"),
-                            GlassOption(id: "foreshadowing", label: "伏笔 \(bible.foreshadowings.count)"),
-                            GlassOption(id: "relations", label: "人物关系 \(bible.characterRelations.count)"),
+                            GlassOption(id: "relations", label: "人物 \(bible.characterRelations.count)"),
                             GlassOption(id: "factions", label: "组织 \(bible.factions.count)"),
+                            GlassOption(id: "arcs", label: "剧情 \(bible.storyArcs.count)"),
+                            GlassOption(id: "foreshadowing", label: "伏笔 \(bible.foreshadowings.count)"),
                             GlassOption(id: "culture", label: "文化 \(bible.cultureRefs.count)")
                         ],
                         palette: p
                     )
 
                     Spacer()
+
+                    if !bible.isEmpty {
+                        GlassSegmentedPicker(
+                            selection: $viewMode,
+                            options: [
+                                GlassOption(id: "graph", label: "图谱", icon: "point.3.connected.trianglepath.dotted"),
+                                GlassOption(id: "cards", label: "卡片", icon: "square.grid.2x2")
+                            ],
+                            palette: p,
+                            showIcons: true
+                        )
+                    }
 
                     GlassPillButton(
                         title: bible.isEmpty ? "AI 推演世界观" : "AI 优化扩展",
@@ -60,73 +74,338 @@ struct WorldBibleView: View {
                 .padding(.vertical, 10)
 
                 if bible.isEmpty {
-                    VStack(spacing: 14) {
-                        Image(systemName: "book.pages")
-                            .font(.system(size: 32, weight: .light))
-                            .foregroundStyle(p.muted)
-                        Text("尚未构建世界观与总剧情")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(p.ink)
-                        Text("让 AI 一次推演总剧情线、前期铺垫与反转、人物关系、组织势力及希腊/东方文化考据，并自动生成结构化卡片。")
-                            .font(.system(size: 13.5))
-                            .foregroundStyle(p.secondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 460)
-                        GlassPillButton(
-                            title: "AI 推演世界观与总剧情",
-                            systemImage: "sparkles",
-                            palette: p,
-                            prominent: true
-                        ) {
-                            state.showWorldBibleSheet = true
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(24)
+                    emptyState(palette: p)
+                } else if viewMode == "graph" {
+                    WorldBibleGraphView(state: state, section: section)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: 20) {
-                            // 1. Premise & Power Rules (shown on 'all')
-                            if section == "all" {
-                                premiseSection(proj: proj, bible: bible, palette: p)
+                    ZStack {
+                        cardsDirectoryView(proj: proj, bible: bible, palette: p)
+                        if let sel = listSelection {
+                            VStack {
+                                HStack {
+                                    Spacer()
+                                    WorldBibleFloatingDetailCard(
+                                        state: state,
+                                        selection: sel,
+                                        isPinned: true,
+                                        palette: p,
+                                        onPin: {},
+                                        onClose: { listSelection = nil }
+                                    )
+                                }
+                                Spacer()
                             }
-
-                            // 2. Story Arcs
-                            if (section == "all" || section == "arcs") && (!bible.storyArcs.isEmpty || section == "arcs") {
-                                storyArcsSection(arcs: bible.storyArcs, palette: p)
-                            }
-
-                            // 3. Foreshadowings
-                            if (section == "all" || section == "foreshadowing") && (!bible.foreshadowings.isEmpty || section == "foreshadowing") {
-                                foreshadowingSection(items: bible.foreshadowings, palette: p)
-                            }
-
-                            // 4. Character Relations
-                            if (section == "all" || section == "relations") && (!bible.characterRelations.isEmpty || section == "relations") {
-                                relationsSection(items: bible.characterRelations, palette: p)
-                            }
-
-                            // 5. Factions
-                            if (section == "all" || section == "factions") && (!bible.factions.isEmpty || section == "factions") {
-                                factionsSection(items: bible.factions, palette: p)
-                            }
-
-                            // 6. Cultural References
-                            if (section == "all" || section == "culture") && (!bible.cultureRefs.isEmpty || section == "culture") {
-                                cultureSection(items: bible.cultureRefs, palette: p)
-                            }
+                            .padding(14)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
                         }
-                        .padding(.horizontal, 14)
-                        .padding(.top, 4)
-                        .padding(.bottom, 20)
                     }
+                    .animation(.spring(response: 0.24, dampingFraction: 0.86), value: listSelection)
                 }
             }
         }
         .animaCard(p)
     }
 
-    // MARK: - Sections
+    private func emptyState(palette p: AnimaPalette) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "book.pages")
+                .font(.system(size: 32, weight: .light))
+                .foregroundStyle(p.muted)
+            Text("尚未构建世界观与总剧情")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(p.ink)
+            Text("让 AI 一次推演总剧情线、前期铺垫与反转、人物关系、组织势力及希腊/东方文化考据，并自动生成可缩放的关系图谱卡片。")
+                .font(.system(size: 13.5))
+                .foregroundStyle(p.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
+            GlassPillButton(
+                title: "AI 推演世界观与总剧情",
+                systemImage: "sparkles",
+                palette: p,
+                prominent: true
+            ) {
+                state.showWorldBibleSheet = true
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(24)
+    }
+
+    // MARK: - Compact Non-Overlapping Cards Directory (Click to open floating detail)
+
+    private func cardsDirectoryView(proj: DramaProject, bible: WorldBible, palette p: AnimaPalette) -> some View {
+        let cols = [GridItem(.adaptive(minimum: 270, maximum: 380), spacing: 14, alignment: .top)]
+        return ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 22) {
+                if section == "all" {
+                    premiseCompactSection(proj: proj, bible: bible, palette: p)
+                }
+
+                if (section == "all" || section == "relations") && !bible.characterRelations.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionHeader(title: "人物关系", count: bible.characterRelations.count, palette: p, onAdd: addRelation)
+                        LazyVGrid(columns: cols, spacing: 14) {
+                            ForEach(bible.characterRelations) { rel in
+                                let edge = BibleGraphEdge(
+                                    id: "edge-rel-\(rel.id)",
+                                    fromId: "char-\(rel.sourceName)",
+                                    toId: "char-\(rel.targetName)",
+                                    label: rel.relationType,
+                                    isDashed: false,
+                                    relationId: rel.id,
+                                    detailSummary: rel.description
+                                )
+                                compactSummaryCard(
+                                    icon: "person.2",
+                                    title: "\(rel.sourceName) → \(rel.targetName)",
+                                    badge: rel.relationType,
+                                    bodyText: rel.description,
+                                    footText: rel.secretTension.isEmpty ? "" : "暗线：\(rel.secretTension)",
+                                    selected: listSelection == .edge(edge),
+                                    palette: p,
+                                    onTap: { listSelection = .edge(edge) },
+                                    onDelete: {
+                                        if listSelection == .edge(edge) { listSelection = nil }
+                                        state.mutateCurrentProject { $0.worldBible.characterRelations.removeAll { $0.id == rel.id } }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (section == "all" || section == "factions") && !bible.factions.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionHeader(title: "组织势力", count: bible.factions.count, palette: p, onAdd: addFaction)
+                        LazyVGrid(columns: cols, spacing: 14) {
+                            ForEach(bible.factions) { fac in
+                                let node = BibleGraphNode(
+                                    id: "fac-\(fac.id)", kind: .faction, title: fac.name,
+                                    subtitle: fac.ideology, badge: "组织", defaultPosition: .zero, refId: fac.id
+                                )
+                                compactSummaryCard(
+                                    icon: "building.columns",
+                                    title: fac.name,
+                                    badge: fac.keyMembers.prefix(2).joined(separator: "·"),
+                                    bodyText: fac.ideology,
+                                    footText: fac.relations,
+                                    selected: listSelection == .node(node),
+                                    palette: p,
+                                    onTap: { listSelection = .node(node) },
+                                    onDelete: {
+                                        if listSelection == .node(node) { listSelection = nil }
+                                        state.mutateCurrentProject { $0.worldBible.factions.removeAll { $0.id == fac.id } }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (section == "all" || section == "arcs") && !bible.storyArcs.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionHeader(title: "整体剧情线", count: bible.storyArcs.count, palette: p, onAdd: addArc)
+                        LazyVGrid(columns: cols, spacing: 14) {
+                            ForEach(bible.storyArcs) { arc in
+                                let node = BibleGraphNode(
+                                    id: "arc-\(arc.id)", kind: .arc, title: arc.title,
+                                    subtitle: arc.summary, badge: arc.phase, defaultPosition: .zero, refId: arc.id
+                                )
+                                compactSummaryCard(
+                                    icon: "film",
+                                    title: arc.title,
+                                    badge: arc.phase,
+                                    bodyText: arc.summary,
+                                    footText: arc.payoff.isEmpty ? arc.conflict : "反转：\(arc.payoff)",
+                                    selected: listSelection == .node(node),
+                                    palette: p,
+                                    onTap: { listSelection = .node(node) },
+                                    onDelete: {
+                                        if listSelection == .node(node) { listSelection = nil }
+                                        state.mutateCurrentProject { $0.worldBible.storyArcs.removeAll { $0.id == arc.id } }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (section == "all" || section == "foreshadowing") && !bible.foreshadowings.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionHeader(title: "伏笔与铺垫", count: bible.foreshadowings.count, palette: p, onAdd: addForeshadowing)
+                        LazyVGrid(columns: cols, spacing: 14) {
+                            ForEach(bible.foreshadowings) { fs in
+                                let node = BibleGraphNode(
+                                    id: "fs-\(fs.id)", kind: .foreshadowing, title: fs.title,
+                                    subtitle: fs.clue, badge: statusLabel(fs.status), defaultPosition: .zero, refId: fs.id
+                                )
+                                compactSummaryCard(
+                                    icon: "eye",
+                                    title: fs.title,
+                                    badge: statusLabel(fs.status),
+                                    bodyText: fs.clue,
+                                    footText: fs.payoffAt.isEmpty ? fs.setupAt : "回收：\(fs.payoffAt)",
+                                    selected: listSelection == .node(node),
+                                    palette: p,
+                                    onTap: { listSelection = .node(node) },
+                                    onBadgeTap: { cycleForeshadowStatus(fs.id) },
+                                    onDelete: {
+                                        if listSelection == .node(node) { listSelection = nil }
+                                        state.mutateCurrentProject { $0.worldBible.foreshadowings.removeAll { $0.id == fs.id } }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (section == "all" || section == "culture") && !bible.cultureRefs.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        sectionHeader(title: "文化考据与视觉转译", count: bible.cultureRefs.count, palette: p, onAdd: addCulture)
+                        LazyVGrid(columns: cols, spacing: 14) {
+                            ForEach(bible.cultureRefs) { cul in
+                                let node = BibleGraphNode(
+                                    id: "cul-\(cul.id)", kind: .culture, title: cul.motif.isEmpty ? cul.origin : cul.motif,
+                                    subtitle: cul.visualElements, badge: cul.origin, defaultPosition: .zero, refId: cul.id
+                                )
+                                compactSummaryCard(
+                                    icon: "sparkles",
+                                    title: cul.motif.isEmpty ? cul.origin : cul.motif,
+                                    badge: cul.origin,
+                                    bodyText: cul.visualElements,
+                                    footText: cul.storyIntegration,
+                                    selected: listSelection == .node(node),
+                                    palette: p,
+                                    onTap: { listSelection = .node(node) },
+                                    onDelete: {
+                                        if listSelection == .node(node) { listSelection = nil }
+                                        state.mutateCurrentProject { $0.worldBible.cultureRefs.removeAll { $0.id == cul.id } }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 24)
+        }
+    }
+
+    private func premiseCompactSection(proj: DramaProject, bible: WorldBible, palette p: AnimaPalette) -> some View {
+        let node = BibleGraphNode(
+            id: "premise-core", kind: .premise, title: proj.title,
+            subtitle: bible.premise, badge: "总纲", defaultPosition: .zero, refId: "premise"
+        )
+        return HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("世界观总纲")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(p.muted)
+                Text(bible.premise.isEmpty ? "点击编辑世界观总纲…" : bible.premise)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(p.body)
+                    .lineLimit(3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Divider().frame(height: 54).overlay(p.edge)
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text("核心法则与力量代价")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(p.muted)
+                Text(bible.powerRules.isEmpty ? "点击编辑力量规则…" : bible.powerRules)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(p.body)
+                    .lineLimit(3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .animaInnerCard(p, selected: listSelection == .node(node), cornerRadius: 12)
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture { listSelection = .node(node) }
+    }
+
+    /// Strict bounded compact card: never overflows column width, click to view/edit full floating card
+    private func compactSummaryCard(
+        icon: String,
+        title: String,
+        badge: String,
+        bodyText: String,
+        footText: String,
+        selected: Bool,
+        palette p: AnimaPalette,
+        onTap: @escaping () -> Void,
+        onBadgeTap: (() -> Void)? = nil,
+        onDelete: @escaping () -> Void
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(p.secondary)
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(p.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 4)
+                GlassIconButton(systemImage: "trash", palette: p, size: 22, iconSize: 10.5, helpText: "删除", action: onDelete)
+            }
+
+            if !badge.isEmpty {
+                if let onBadgeTap {
+                    Button(action: onBadgeTap) {
+                        Text(badge)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(p.secondary)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(p.soft)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(badge)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(p.secondary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(p.soft)
+                        .clipShape(Capsule())
+                }
+            }
+
+            if !bodyText.isEmpty {
+                Text(bodyText)
+                    .font(.system(size: 13))
+                    .foregroundStyle(p.body)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if !footText.isEmpty {
+                Text(footText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(p.muted)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .animaInnerCard(p, selected: selected, cornerRadius: 12)
+        .clipped()
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture(perform: onTap)
+    }
 
     private func sectionHeader(title: String, count: Int, palette p: AnimaPalette, onAdd: @escaping () -> Void) -> some View {
         HStack {
@@ -145,283 +424,7 @@ struct WorldBibleView: View {
         }
     }
 
-    private func premiseSection(proj: DramaProject, bible: WorldBible, palette p: AnimaPalette) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("世界观总纲")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(p.secondary)
-                TextEditor(
-                    text: Binding(
-                        get: { state.currentProject?.worldBible.premise ?? "" },
-                        set: { val in state.mutateCurrentProject { $0.worldBible.premise = val } }
-                    )
-                )
-                .font(.system(size: 13.5))
-                .foregroundStyle(p.ink)
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: 78)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity)
-            .animaInnerCard(p, cornerRadius: 12)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text("核心法则与力量代价")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(p.secondary)
-                TextEditor(
-                    text: Binding(
-                        get: { state.currentProject?.worldBible.powerRules ?? "" },
-                        set: { val in state.mutateCurrentProject { $0.worldBible.powerRules = val } }
-                    )
-                )
-                .font(.system(size: 13.5))
-                .foregroundStyle(p.ink)
-                .scrollContentBackground(.hidden)
-                .frame(minHeight: 78)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity)
-            .animaInnerCard(p, cornerRadius: 12)
-        }
-    }
-
-    private func storyArcsSection(arcs: [StoryArcItem], palette p: AnimaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "整体剧情线", count: arcs.count, palette: p, onAdd: addArc)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 12)], spacing: 12) {
-                ForEach(arcs) { arc in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            TextField(
-                                "阶段",
-                                text: bindingArc(arc.id, \.phase)
-                            )
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(p.ink)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(p.selected)
-                            .clipShape(Capsule())
-                            .fixedSize()
-
-                            TextField("阶段标题", text: bindingArc(arc.id, \.title))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 14.5, weight: .semibold))
-                                .foregroundStyle(p.ink)
-
-                            Spacer()
-
-                            GlassIconButton(systemImage: "trash", palette: p, size: 22, iconSize: 11, helpText: "删除") {
-                                state.mutateCurrentProject { $0.worldBible.storyArcs.removeAll { $0.id == arc.id } }
-                            }
-                        }
-
-                        editableRow(label: "剧情推进", text: bindingArc(arc.id, \.summary), palette: p)
-                        editableRow(label: "核心冲突", text: bindingArc(arc.id, \.conflict), palette: p)
-                        editableRow(label: "铺垫伏笔", text: bindingArc(arc.id, \.foreshadowing), palette: p)
-                        editableRow(label: "反转回收", text: bindingArc(arc.id, \.payoff), palette: p)
-                    }
-                    .padding(13)
-                    .animaInnerCard(p, cornerRadius: 12)
-                }
-            }
-        }
-    }
-
-    private func foreshadowingSection(items: [ForeshadowingItem], palette p: AnimaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "伏笔与铺垫", count: items.count, palette: p, onAdd: addForeshadowing)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
-                ForEach(items) { item in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            TextField("伏笔名", text: bindingForeshadow(item.id, \.title))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(p.ink)
-                            Spacer()
-                            Button {
-                                cycleForeshadowStatus(item.id)
-                            } label: {
-                                Text(statusLabel(item.status))
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(item.status == "resolved" ? p.positive : p.secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(p.soft)
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-
-                            GlassIconButton(systemImage: "trash", palette: p, size: 22, iconSize: 11) {
-                                state.mutateCurrentProject { $0.worldBible.foreshadowings.removeAll { $0.id == item.id } }
-                            }
-                        }
-
-                        editableRow(label: "埋设位置", text: bindingForeshadow(item.id, \.setupAt), palette: p)
-                        editableRow(label: "画面线索", text: bindingForeshadow(item.id, \.clue), palette: p)
-                        editableRow(label: "回收真相", text: bindingForeshadow(item.id, \.payoffAt), palette: p)
-                    }
-                    .padding(13)
-                    .animaInnerCard(p, cornerRadius: 12)
-                }
-            }
-        }
-    }
-
-    private func relationsSection(items: [CharacterRelationItem], palette p: AnimaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "人物关系", count: items.count, palette: p, onAdd: addRelation)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12)], spacing: 12) {
-                ForEach(items) { item in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 6) {
-                            TextField("角色A", text: bindingRelation(item.id, \.sourceName))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(p.ink)
-                                .fixedSize()
-
-                            Image(systemName: "arrow.right")
-                                .font(.system(size: 11))
-                                .foregroundStyle(p.muted)
-
-                            TextField("角色B", text: bindingRelation(item.id, \.targetName))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(p.ink)
-                                .fixedSize()
-
-                            TextField("关系", text: bindingRelation(item.id, \.relationType))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(p.secondary)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2.5)
-                                .background(p.soft)
-                                .clipShape(Capsule())
-                                .fixedSize()
-
-                            Spacer()
-
-                            GlassIconButton(systemImage: "trash", palette: p, size: 22, iconSize: 11) {
-                                state.mutateCurrentProject { $0.worldBible.characterRelations.removeAll { $0.id == item.id } }
-                            }
-                        }
-
-                        editableRow(label: "关系现状", text: bindingRelation(item.id, \.description), palette: p)
-                        editableRow(label: "隐藏张力", text: bindingRelation(item.id, \.secretTension), palette: p)
-                    }
-                    .padding(13)
-                    .animaInnerCard(p, cornerRadius: 12)
-                }
-            }
-        }
-    }
-
-    private func factionsSection(items: [FactionItem], palette p: AnimaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "组织势力与关系", count: items.count, palette: p, onAdd: addFaction)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 12) {
-                ForEach(items) { fac in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            TextField("组织名", text: bindingFaction(fac.id, \.name))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 14.5, weight: .semibold))
-                                .foregroundStyle(p.ink)
-                            Spacer()
-                            GlassIconButton(systemImage: "trash", palette: p, size: 22, iconSize: 11) {
-                                state.mutateCurrentProject { $0.worldBible.factions.removeAll { $0.id == fac.id } }
-                            }
-                        }
-
-                        if !fac.keyMembers.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 5) {
-                                    ForEach(fac.keyMembers, id: \.self) { m in
-                                        Text(m)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(p.secondary)
-                                            .padding(.horizontal, 8)
-                                            .padding(.vertical, 2.5)
-                                            .background(p.subtle)
-                                            .clipShape(Capsule())
-                                    }
-                                }
-                            }
-                        }
-
-                        editableRow(label: "信条立场", text: bindingFaction(fac.id, \.ideology), palette: p)
-                        editableRow(label: "力量体系", text: bindingFaction(fac.id, \.powerSystem), palette: p)
-                        editableRow(label: "势力外交", text: bindingFaction(fac.id, \.relations), palette: p)
-                    }
-                    .padding(13)
-                    .animaInnerCard(p, cornerRadius: 12)
-                }
-            }
-        }
-    }
-
-    private func cultureSection(items: [CultureRefItem], palette p: AnimaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            sectionHeader(title: "文化考据与视觉转译", count: items.count, palette: p, onAdd: addCulture)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 12) {
-                ForEach(items) { cul in
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            TextField("文化源流", text: bindingCulture(cul.id, \.origin))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(p.ink)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(p.selected)
-                                .clipShape(Capsule())
-                                .fixedSize()
-
-                            TextField("核心母题", text: bindingCulture(cul.id, \.motif))
-                                .textFieldStyle(.plain)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(p.ink)
-
-                            Spacer()
-
-                            GlassIconButton(systemImage: "trash", palette: p, size: 22, iconSize: 11) {
-                                state.mutateCurrentProject { $0.worldBible.cultureRefs.removeAll { $0.id == cul.id } }
-                            }
-                        }
-
-                        editableRow(label: "视觉符号", text: bindingCulture(cul.id, \.visualElements), palette: p)
-                        editableRow(label: "剧情融合", text: bindingCulture(cul.id, \.storyIntegration), palette: p)
-                    }
-                    .padding(13)
-                    .animaInnerCard(p, cornerRadius: 12)
-                }
-            }
-        }
-    }
-
-    private func editableRow(label: String, text: Binding<String>, palette p: AnimaPalette) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(label)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(p.muted)
-            TextField(label, text: text, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: 13.5))
-                .foregroundStyle(p.body)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(p.subtle)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-    }
-
-    // MARK: - Bindings & Helpers
+    // MARK: - Helpers
 
     private func statusLabel(_ s: String) -> String {
         switch s {
@@ -437,71 +440,6 @@ struct WorldBibleView: View {
             let cur = p.worldBible.foreshadowings[i].status
             p.worldBible.foreshadowings[i].status = cur == "planned" ? "planted" : (cur == "planted" ? "resolved" : "planned")
         }
-    }
-
-    private func bindingArc(_ id: String, _ kp: WritableKeyPath<StoryArcItem, String>) -> Binding<String> {
-        Binding(
-            get: { state.currentProject?.worldBible.storyArcs.first(where: { $0.id == id })?[keyPath: kp] ?? "" },
-            set: { val in
-                state.mutateCurrentProject { p in
-                    if let i = p.worldBible.storyArcs.firstIndex(where: { $0.id == id }) {
-                        p.worldBible.storyArcs[i][keyPath: kp] = val
-                    }
-                }
-            }
-        )
-    }
-
-    private func bindingForeshadow(_ id: String, _ kp: WritableKeyPath<ForeshadowingItem, String>) -> Binding<String> {
-        Binding(
-            get: { state.currentProject?.worldBible.foreshadowings.first(where: { $0.id == id })?[keyPath: kp] ?? "" },
-            set: { val in
-                state.mutateCurrentProject { p in
-                    if let i = p.worldBible.foreshadowings.firstIndex(where: { $0.id == id }) {
-                        p.worldBible.foreshadowings[i][keyPath: kp] = val
-                    }
-                }
-            }
-        )
-    }
-
-    private func bindingRelation(_ id: String, _ kp: WritableKeyPath<CharacterRelationItem, String>) -> Binding<String> {
-        Binding(
-            get: { state.currentProject?.worldBible.characterRelations.first(where: { $0.id == id })?[keyPath: kp] ?? "" },
-            set: { val in
-                state.mutateCurrentProject { p in
-                    if let i = p.worldBible.characterRelations.firstIndex(where: { $0.id == id }) {
-                        p.worldBible.characterRelations[i][keyPath: kp] = val
-                    }
-                }
-            }
-        )
-    }
-
-    private func bindingFaction(_ id: String, _ kp: WritableKeyPath<FactionItem, String>) -> Binding<String> {
-        Binding(
-            get: { state.currentProject?.worldBible.factions.first(where: { $0.id == id })?[keyPath: kp] ?? "" },
-            set: { val in
-                state.mutateCurrentProject { p in
-                    if let i = p.worldBible.factions.firstIndex(where: { $0.id == id }) {
-                        p.worldBible.factions[i][keyPath: kp] = val
-                    }
-                }
-            }
-        )
-    }
-
-    private func bindingCulture(_ id: String, _ kp: WritableKeyPath<CultureRefItem, String>) -> Binding<String> {
-        Binding(
-            get: { state.currentProject?.worldBible.cultureRefs.first(where: { $0.id == id })?[keyPath: kp] ?? "" },
-            set: { val in
-                state.mutateCurrentProject { p in
-                    if let i = p.worldBible.cultureRefs.firstIndex(where: { $0.id == id }) {
-                        p.worldBible.cultureRefs[i][keyPath: kp] = val
-                    }
-                }
-            }
-        )
     }
 
     private func addArc() {
@@ -632,7 +570,7 @@ struct AIWorldBibleSheet: View {
             }
 
             HStack {
-                Text("生成后自动呈现为结构化卡片并落盘 00_世界观/")
+                Text("生成后自动呈现为关系图谱卡片并落盘 00_世界观/")
                     .font(.system(size: 12))
                     .foregroundStyle(p.muted)
                 Spacer()
