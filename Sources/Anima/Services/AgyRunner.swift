@@ -25,6 +25,124 @@ final class AgyRunner: @unchecked Sendable {
 
     private init() {}
 
+    static let worldBibleSchemaJSON: String = #"""
+{
+  "type": "object",
+  "properties": {
+    "projectTitle": { "type": "string", "description": "漫剧正式剧名" },
+    "logline": { "type": "string", "description": "一句话高概念梗概" },
+    "visualStyle": { "type": "string", "description": "全剧统一的视觉画风锁定词" },
+    "bible": {
+      "type": "object",
+      "properties": {
+        "premise": { "type": "string", "description": "世界观总纲、时代背景与核心矛盾" },
+        "powerRules": { "type": "string", "description": "核心力量体系、代价与规则约束" },
+        "storyArcs": {
+          "type": "array",
+          "description": "整体剧情大纲（按起/承/转/合/终局 4~5 个阶段展开，含铺垫与反转）",
+          "items": {
+            "type": "object",
+            "properties": {
+              "phase": { "type": "string" },
+              "title": { "type": "string" },
+              "summary": { "type": "string" },
+              "conflict": { "type": "string" },
+              "foreshadowing": { "type": "string" },
+              "payoff": { "type": "string" }
+            },
+            "required": ["phase", "title", "summary", "conflict", "foreshadowing", "payoff"],
+            "additionalProperties": false
+          }
+        },
+        "foreshadowings": {
+          "type": "array",
+          "description": "贯穿全剧的核心伏笔与铺垫清单（3~6条）",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": { "type": "string" },
+              "setupAt": { "type": "string" },
+              "clue": { "type": "string" },
+              "payoffAt": { "type": "string" },
+              "status": { "type": "string", "enum": ["planned", "planted", "resolved"] }
+            },
+            "required": ["title", "setupAt", "clue", "payoffAt", "status"],
+            "additionalProperties": false
+          }
+        },
+        "characterRelations": {
+          "type": "array",
+          "description": "主要人物之间的关系网与隐藏张力（4~8条）",
+          "items": {
+            "type": "object",
+            "properties": {
+              "sourceName": { "type": "string" },
+              "targetName": { "type": "string" },
+              "relationType": { "type": "string" },
+              "description": { "type": "string" },
+              "secretTension": { "type": "string" }
+            },
+            "required": ["sourceName", "targetName", "relationType", "description", "secretTension"],
+            "additionalProperties": false
+          }
+        },
+        "factions": {
+          "type": "array",
+          "description": "核心组织、阵营与彼此关系（3~5个）",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "ideology": { "type": "string" },
+              "powerSystem": { "type": "string" },
+              "keyMembers": { "type": "array", "items": { "type": "string" } },
+              "relations": { "type": "string" }
+            },
+            "required": ["name", "ideology", "powerSystem", "keyMembers", "relations"],
+            "additionalProperties": false
+          }
+        },
+        "cultureRefs": {
+          "type": "array",
+          "description": "文化考据与母题融合（如古希腊神话悲剧结构、东亚神话器灵、建筑服饰图腾等 3~4条）",
+          "items": {
+            "type": "object",
+            "properties": {
+              "origin": { "type": "string" },
+              "motif": { "type": "string" },
+              "visualElements": { "type": "string" },
+              "storyIntegration": { "type": "string" }
+            },
+            "required": ["origin", "motif", "visualElements", "storyIntegration"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["premise", "powerRules", "storyArcs", "foreshadowings", "characterRelations", "factions", "cultureRefs"],
+      "additionalProperties": false
+    },
+    "assets": {
+      "type": "array",
+      "description": "核心人物（含三视图设定词）与关键场景",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["character", "scene", "prop"] },
+          "name": { "type": "string" },
+          "summary": { "type": "string" },
+          "prompt": { "type": "string" },
+          "tags": { "type": "array", "items": { "type": "string" } }
+        },
+        "required": ["kind", "name", "summary", "prompt", "tags"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["projectTitle", "logline", "visualStyle", "bible", "assets"],
+  "additionalProperties": false
+}
+"""#
+
     static let aiScriptCreationSchemaJSON: String = #"""
 {
   "type": "object",

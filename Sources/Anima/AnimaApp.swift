@@ -90,11 +90,16 @@ struct AnimaRootView: View {
         .sheet(isPresented: $state.showAIScriptSheet) {
             AIScriptCreatorSheet(state: state)
         }
+        .sheet(isPresented: $state.showWorldBibleSheet) {
+            AIWorldBibleSheet(state: state)
+        }
     }
 
     @ViewBuilder
     private var mainWorkspace: some View {
         switch state.activeTab {
+        case .bible:
+            WorldBibleView(state: state)
         case .storyboard:
             StoryboardView(state: state)
         case .assets:

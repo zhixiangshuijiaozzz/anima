@@ -12,6 +12,7 @@ final class AppState: ObservableObject {
     @Published var activeTab: ActivityTab = .storyboard
     @Published var directorOpen: Bool = true
     @Published var showAIScriptSheet: Bool = false
+    @Published var showWorldBibleSheet: Bool = false
 
     @Published var env: EnvDiagnostics = EnvDiagnostics()
     @Published var models: [AgyModelInfo] = []
@@ -25,6 +26,9 @@ final class AppState: ObservableObject {
     @Published var creatingScript: Bool = false
     @Published var createScriptStatus: String = ""
     @Published var createScriptError: String? = nil
+    @Published var generatingBible: Bool = false
+    @Published var bibleStatus: String = ""
+    @Published var bibleError: String? = nil
     @Published var toastMessage: String? = nil
 
     @Published var pendingDirectorAttachment: AttachedImage? = nil
@@ -32,6 +36,7 @@ final class AppState: ObservableObject {
     private var activeChatRequestId: String? = nil
     private var activeBreakdownRequestId: String? = nil
     private var activeScriptRequestId: String? = nil
+    private var activeBibleRequestId: String? = nil
     private var saveWorkItem: DispatchWorkItem? = nil
 
     var palette: AnimaPalette {
@@ -373,16 +378,190 @@ final class AppState: ObservableObject {
             shotDesc = "当前无选中分镜"
         }
 
+        let bibleSummary = buildWorldBibleContext(proj.worldBible)
+
         return """
 当前工作文件夹：\(proj.workspacePath)
-目录规范：01_剧本/ | 02_角色三视图/ | 03_场景与道具/ | 04_分镜首图/ | 05_视频片段/ | 06_音频与配乐/ | 07_成片导出/
+目录规范：00_世界观/ | 01_剧本/ | 02_角色三视图/ | 03_场景与道具/ | 04_分镜首图/ | 05_视频片段/ | 06_音频与配乐/ | 07_成片导出/
 漫剧名：《\(proj.title)》（画幅 \(proj.aspectRatio)）
 全局画风：\(proj.visualStyle.isEmpty ? "未设定" : proj.visualStyle)
+\(bibleSummary.isEmpty ? "" : "\n【世界观与总剧情设定】\n\(bibleSummary)\n")
 当前集数：\(ep.title)（共 \(ep.shots.count) 镜）
 资产库：
 \(assetsDesc.isEmpty ? "暂无" : assetsDesc)
 \(shotDesc)
 """
+    }
+
+    func buildWorldBibleContext(_ bible: WorldBible) -> String {
+        guard !bible.isEmpty else { return "" }
+        var lines: [String] = []
+        if !bible.premise.isEmpty { lines.append("世界观总纲：\(bible.premise)") }
+        if !bible.powerRules.isEmpty { lines.append("核心法则：\(bible.powerRules)") }
+        if !bible.storyArcs.isEmpty {
+            let arcs = bible.storyArcs.map { "\($0.phase)「\($0.title)」：\($0.summary)（铺垫：\($0.foreshadowing)）" }.joined(separator: "；")
+            lines.append("总剧情线：\(arcs)")
+        }
+        if !bible.foreshadowings.isEmpty {
+            let fs = bible.foreshadowings.map { "\($0.title)[\($0.setupAt)→\($0.payoffAt)]：\($0.clue)" }.joined(separator: "；")
+            lines.append("核心伏笔：\(fs)")
+        }
+        if !bible.characterRelations.isEmpty {
+            let rels = bible.characterRelations.map { "\($0.sourceName)→\($0.targetName)(\($0.relationType))：\($0.description)" }.joined(separator: "；")
+            lines.append("人物关系：\(rels)")
+        }
+        if !bible.factions.isEmpty {
+            let facs = bible.factions.map { "\($0.name)(\($0.ideology))：\($0.relations)" }.joined(separator: "；")
+            lines.append("组织势力：\(facs)")
+        }
+        if !bible.cultureRefs.isEmpty {
+            let culs = bible.cultureRefs.map { "\($0.origin)-\($0.motif)：\($0.visualElements)" }.joined(separator: "；")
+            lines.append("文化考据：\(culs)")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: - AI World Bible & Story Arc Generation
+
+    func generateWorldBibleWithAI(idea: String, cultures: String, tone: String) {
+        guard let proj = currentProject, !generatingBible else { return }
+        generatingBible = true
+        bibleError = nil
+        bibleStatus = "正在调用 AGY 推演世界观、总剧情线、人物/组织关系与文化考据…"
+        let reqId = UUID().uuidString
+        activeBibleRequestId = reqId
+
+        let existingContext = buildWorldBibleContext(proj.worldBible)
+        let prompt = """
+你是一名顶级长篇漫剧总策划兼世界观架构师（擅长神话学、古希腊悲剧结构、东亚奇幻与高张力连载剧作）。
+请根据用户的核心创意与参考文化，设计并优化一整套**结构化世界观总控设定（Story Bible）**，确保有强戏剧张力、环环相扣的前期铺垫与后期反转回收。
+
+【当前项目】《\(proj.title)》
+【用户创意 / 需求】
+\(idea)
+
+【参考文化与母题（务必深度融合，而非生硬贴标签）】
+\(cultures.isEmpty ? "请结合题材深度融合古希腊神话/悲剧宿命感、东亚志怪器灵美学等高级文化母题" : cultures)
+
+【期望整体基调与风格】
+\(tone.isEmpty ? "电影级质感，克制冷峻但情绪张力拉满，适合高水准 AI 漫剧连载" : tone)
+
+\(existingContext.isEmpty ? "" : "【已有设定参考（请在此基础上深化优化）】\n\(existingContext)")
+
+请严格按 JSON Schema 输出完整中文结构化对象：
+1. projectTitle / logline / visualStyle（全局画风锁定词）
+2. bible.premise（世界观总纲）与 bible.powerRules（核心力量体系与代价规则）
+3. bible.storyArcs：4~5 个完整剧情阶段（从开篇铺垫到中段反转再到终局回收），每阶段必须写清核心冲突、本阶段埋设的铺垫（foreshadowing）和后续回收方向（payoff）
+4. bible.foreshadowings：4~6 条精妙伏笔清单（含埋设集数、具体视觉/台词线索、回收真相）
+5. bible.characterRelations：4~7 条立体人物关系（含表面关系与隐藏张力/秘密）
+6. bible.factions：3~5 个核心组织势力（含信条、力量体系、代表成员、组织间结盟/暗战关系）
+7. bible.cultureRefs：3~4 条文化考据卡片（拆解文化源流、哲学母题、可直接落地的服装/建筑/符号视觉元素、以及如何融入剧情规则）
+8. assets：提炼核心主角/关键反派（写清三视图设定词）与标志性场景。
+"""
+
+        let wsURL = workspaceURL
+        let model = selectedModel
+        let effort = selectedEffort
+
+        Task {
+            do {
+                let res = try await AgyRunner.shared.runStream(
+                    requestId: reqId,
+                    prompt: prompt,
+                    model: model,
+                    effort: effort,
+                    conversationId: nil,
+                    workingDirectory: wsURL,
+                    jsonSchema: AgyRunner.worldBibleSchemaJSON,
+                    disableSlashCommands: true
+                ) { [weak self] ev in
+                    Task { @MainActor in
+                        if case .status(let txt) = ev {
+                            self?.bibleStatus = txt
+                        }
+                    }
+                }
+
+                self.generatingBible = false
+                self.activeBibleRequestId = nil
+                self.bibleStatus = ""
+
+                guard !res.cancelled else { return }
+                guard let data = res.structuredOutputData else {
+                    self.bibleError = "AGY 未返回世界观 JSON（片段：\(res.content.prefix(120))）"
+                    return
+                }
+                let decoded: WorldBibleGenerationResult
+                do {
+                    decoded = try JSONDecoder().decode(WorldBibleGenerationResult.self, from: data)
+                } catch {
+                    self.bibleError = "解析世界观对象失败：\(error.localizedDescription)"
+                    return
+                }
+
+                let now = Date().timeIntervalSince1970
+                self.mutateCurrentProject { p in
+                    if !decoded.projectTitle.isEmpty { p.title = decoded.projectTitle }
+                    if !decoded.logline.isEmpty { p.logline = decoded.logline }
+                    if !decoded.visualStyle.isEmpty { p.visualStyle = decoded.visualStyle }
+                    p.worldBible = decoded.bible
+
+                    var existingNames = Set(p.assets.map { $0.name.trimmingCharacters(in: .whitespaces).lowercased() })
+                    for item in decoded.assets {
+                        let key = item.name.trimmingCharacters(in: .whitespaces).lowercased()
+                        guard !key.isEmpty, !existingNames.contains(key) else { continue }
+                        existingNames.insert(key)
+                        p.assets.append(
+                            AssetItem(
+                                id: "asset-\(UUID().uuidString.prefix(8).lowercased())",
+                                kind: AssetKind(rawValue: item.kind) ?? .character,
+                                name: item.name,
+                                summary: item.summary,
+                                prompt: item.prompt,
+                                imageUrl: "",
+                                githubUrl: "",
+                                klingElementId: "",
+                                tags: item.tags,
+                                createdAt: now
+                            )
+                        )
+                    }
+
+                    p.directorMessages.append(
+                        DirectorMessage(
+                            id: "bible-\(Int(now))",
+                            role: "assistant",
+                            content: "已完成《\(p.title)》世界观总控推演并写入 `00_世界观/`：**\(decoded.bible.storyArcs.count) 幕剧情线** · **\(decoded.bible.foreshadowings.count) 条伏笔** · **\(decoded.bible.characterRelations.count) 组人物关系** · **\(decoded.bible.factions.count) 个组织势力** · **\(decoded.bible.cultureRefs.count) 项文化考据**，已自动上卡片呈现。",
+                            thinking: "",
+                            statusText: "",
+                            media: [],
+                            attachments: [],
+                            streaming: false,
+                            error: nil,
+                            createdAt: now
+                        )
+                    )
+                }
+
+                self.showWorldBibleSheet = false
+                self.activeTab = .bible
+                self.showToast("世界观与剧情卡片已生成并写入 00_世界观/")
+            } catch {
+                self.generatingBible = false
+                self.activeBibleRequestId = nil
+                self.bibleStatus = ""
+                self.bibleError = error.localizedDescription
+            }
+        }
+    }
+
+    func cancelWorldBibleGeneration() {
+        if let reqId = activeBibleRequestId {
+            AgyRunner.shared.cancel(requestId: reqId)
+            activeBibleRequestId = nil
+        }
+        generatingBible = false
+        bibleStatus = ""
     }
 
     // MARK: - AI Full Script & Project Creation Entry
@@ -395,9 +574,11 @@ final class AppState: ObservableObject {
         let reqId = UUID().uuidString
         activeScriptRequestId = reqId
 
+        let bibleCtx = buildWorldBibleContext(proj.worldBible)
         let prompt = """
-你是一名专业 AI 漫剧总导演兼编剧。请根据用户的创意，直接产出一部可直接投入 Kling 4.0/4.5 生产的完整首集（或新一集）漫剧方案。
-用户创意与要求：
+你是一名专业 AI 漫剧总导演兼编剧。请根据用户的创意与已确立的世界观总设定，直接产出一部可直接投入可灵 AI 生产的完整首集（或新一集）漫剧剧本与分镜。
+\(bibleCtx.isEmpty ? "" : "\n【已确立的全剧世界观、剧情线、人物/组织关系、伏笔与文化设定（务必严格遵循并主动埋入对应伏笔！）】\n\(bibleCtx)\n")
+用户本集创意与要求：
 \(idea)
 
 期望美术风格方向：\(genreStyle.isEmpty ? "根据题材自动匹配高级电影级动漫风格" : genreStyle)

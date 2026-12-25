@@ -9,6 +9,7 @@ struct TopBarView: View {
     @State private var folderHovered: Bool = false
 
     private let navTabs: [GlassOption<ActivityTab>] = [
+        GlassOption(id: .bible, label: "世界观", icon: "book.pages"),
         GlassOption(id: .storyboard, label: "分镜", icon: "film.stack"),
         GlassOption(id: .assets, label: "资产", icon: "photo.on.rectangle.angled"),
         GlassOption(id: .canvas, label: "画布", icon: "point.3.connected.trianglepath.dotted"),
@@ -767,7 +768,7 @@ struct StatusBarView: View {
                 Text(toast)
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundStyle(p.ink)
-            } else if state.streamingDirector || state.breakingDown || state.creatingScript {
+            } else if state.streamingDirector || state.breakingDown || state.creatingScript || state.generatingBible {
                 HStack(spacing: 5) {
                     ProgressView().controlSize(.mini)
                     Text("运行中")

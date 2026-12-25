@@ -1,6 +1,7 @@
 import Foundation
 
 enum ActivityTab: String, CaseIterable, Identifiable {
+    case bible
     case storyboard
     case assets
     case canvas
@@ -11,6 +12,7 @@ enum ActivityTab: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
+        case .bible: return "世界观"
         case .storyboard: return "分镜"
         case .assets: return "资产"
         case .canvas: return "画布"
@@ -21,6 +23,7 @@ enum ActivityTab: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
+        case .bible: return "book.pages"
         case .storyboard: return "film.stack"
         case .assets: return "photo.on.rectangle.angled"
         case .canvas: return "point.3.connected.trianglepath.dotted"
@@ -166,6 +169,188 @@ struct DirectorMessage: Identifiable, Codable, Equatable {
     var createdAt: Double
 }
 
+// MARK: - Story Bible / Worldbuilding Structured Objects
+
+struct StoryArcItem: Identifiable, Codable, Equatable {
+    var id: String
+    var phase: String        // 如：第一幕 · 觉醒 / 序章
+    var title: String
+    var summary: String
+    var conflict: String
+    var foreshadowing: String // 本阶段埋设的铺垫/伏笔
+    var payoff: String        // 后续回收或反转方向
+
+    enum CodingKeys: String, CodingKey { case id, phase, title, summary, conflict, foreshadowing, payoff }
+
+    init(id: String = "arc-\(UUID().uuidString.prefix(6).lowercased())", phase: String = "", title: String = "", summary: String = "", conflict: String = "", foreshadowing: String = "", payoff: String = "") {
+        self.id = id; self.phase = phase; self.title = title; self.summary = summary
+        self.conflict = conflict; self.foreshadowing = foreshadowing; self.payoff = payoff
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? "arc-\(UUID().uuidString.prefix(6).lowercased())"
+        phase = try c.decodeIfPresent(String.self, forKey: .phase) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        conflict = try c.decodeIfPresent(String.self, forKey: .conflict) ?? ""
+        foreshadowing = try c.decodeIfPresent(String.self, forKey: .foreshadowing) ?? ""
+        payoff = try c.decodeIfPresent(String.self, forKey: .payoff) ?? ""
+    }
+}
+
+struct ForeshadowingItem: Identifiable, Codable, Equatable {
+    var id: String
+    var title: String
+    var setupAt: String      // 埋设时机（如 第1集开篇）
+    var clue: String         // 具体画面/台词/物件线索
+    var payoffAt: String     // 预计回收时机与真相
+    var status: String       // "planned" | "planted" | "resolved"
+
+    enum CodingKeys: String, CodingKey { case id, title, setupAt, clue, payoffAt, status }
+
+    init(id: String = "fs-\(UUID().uuidString.prefix(6).lowercased())", title: String = "", setupAt: String = "", clue: String = "", payoffAt: String = "", status: String = "planned") {
+        self.id = id; self.title = title; self.setupAt = setupAt; self.clue = clue; self.payoffAt = payoffAt; self.status = status
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? "fs-\(UUID().uuidString.prefix(6).lowercased())"
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        setupAt = try c.decodeIfPresent(String.self, forKey: .setupAt) ?? ""
+        clue = try c.decodeIfPresent(String.self, forKey: .clue) ?? ""
+        payoffAt = try c.decodeIfPresent(String.self, forKey: .payoffAt) ?? ""
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? "planned"
+    }
+}
+
+struct CharacterRelationItem: Identifiable, Codable, Equatable {
+    var id: String
+    var sourceName: String
+    var targetName: String
+    var relationType: String // 师徒 / 宿敌 / 契约 / 血缘 / 暗恋 / 背叛
+    var description: String
+    var secretTension: String
+
+    enum CodingKeys: String, CodingKey { case id, sourceName, targetName, relationType, description, secretTension }
+
+    init(id: String = "rel-\(UUID().uuidString.prefix(6).lowercased())", sourceName: String = "", targetName: String = "", relationType: String = "", description: String = "", secretTension: String = "") {
+        self.id = id; self.sourceName = sourceName; self.targetName = targetName
+        self.relationType = relationType; self.description = description; self.secretTension = secretTension
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? "rel-\(UUID().uuidString.prefix(6).lowercased())"
+        sourceName = try c.decodeIfPresent(String.self, forKey: .sourceName) ?? ""
+        targetName = try c.decodeIfPresent(String.self, forKey: .targetName) ?? ""
+        relationType = try c.decodeIfPresent(String.self, forKey: .relationType) ?? ""
+        description = try c.decodeIfPresent(String.self, forKey: .description) ?? ""
+        secretTension = try c.decodeIfPresent(String.self, forKey: .secretTension) ?? ""
+    }
+}
+
+struct FactionItem: Identifiable, Codable, Equatable {
+    var id: String
+    var name: String
+    var ideology: String     // 核心信条与立场
+    var powerSystem: String  // 掌握的力量/武器/能力体系
+    var keyMembers: [String]
+    var relations: String    // 与其他组织的结盟/敌对/制约关系
+
+    enum CodingKeys: String, CodingKey { case id, name, ideology, powerSystem, keyMembers, relations }
+
+    init(id: String = "fac-\(UUID().uuidString.prefix(6).lowercased())", name: String = "", ideology: String = "", powerSystem: String = "", keyMembers: [String] = [], relations: String = "") {
+        self.id = id; self.name = name; self.ideology = ideology
+        self.powerSystem = powerSystem; self.keyMembers = keyMembers; self.relations = relations
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? "fac-\(UUID().uuidString.prefix(6).lowercased())"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
+        ideology = try c.decodeIfPresent(String.self, forKey: .ideology) ?? ""
+        powerSystem = try c.decodeIfPresent(String.self, forKey: .powerSystem) ?? ""
+        keyMembers = try c.decodeIfPresent([String].self, forKey: .keyMembers) ?? []
+        relations = try c.decodeIfPresent(String.self, forKey: .relations) ?? ""
+    }
+}
+
+struct CultureRefItem: Identifiable, Codable, Equatable {
+    var id: String
+    var origin: String       // 如：古希腊悲剧 / 东亚志怪 / 青铜礼器
+    var motif: String        // 核心母题与哲学意象
+    var visualElements: String // 可落地的服装、建筑、纹样、符号元素
+    var storyIntegration: String // 如何融入本剧剧情与规则
+
+    enum CodingKeys: String, CodingKey { case id, origin, motif, visualElements, storyIntegration }
+
+    init(id: String = "cul-\(UUID().uuidString.prefix(6).lowercased())", origin: String = "", motif: String = "", visualElements: String = "", storyIntegration: String = "") {
+        self.id = id; self.origin = origin; self.motif = motif
+        self.visualElements = visualElements; self.storyIntegration = storyIntegration
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? "cul-\(UUID().uuidString.prefix(6).lowercased())"
+        origin = try c.decodeIfPresent(String.self, forKey: .origin) ?? ""
+        motif = try c.decodeIfPresent(String.self, forKey: .motif) ?? ""
+        visualElements = try c.decodeIfPresent(String.self, forKey: .visualElements) ?? ""
+        storyIntegration = try c.decodeIfPresent(String.self, forKey: .storyIntegration) ?? ""
+    }
+}
+
+struct WorldBible: Codable, Equatable {
+    var premise: String = ""                 // 世界观总纲与法则
+    var powerRules: String = ""              // 核心力量/血肉/器灵规则
+    var storyArcs: [StoryArcItem] = []
+    var foreshadowings: [ForeshadowingItem] = []
+    var characterRelations: [CharacterRelationItem] = []
+    var factions: [FactionItem] = []
+    var cultureRefs: [CultureRefItem] = []
+
+    var isEmpty: Bool {
+        premise.isEmpty && storyArcs.isEmpty && foreshadowings.isEmpty &&
+        characterRelations.isEmpty && factions.isEmpty && cultureRefs.isEmpty
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case premise, powerRules, storyArcs, foreshadowings, characterRelations, factions, cultureRefs
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        premise = try c.decodeIfPresent(String.self, forKey: .premise) ?? ""
+        powerRules = try c.decodeIfPresent(String.self, forKey: .powerRules) ?? ""
+        storyArcs = try c.decodeIfPresent([StoryArcItem].self, forKey: .storyArcs) ?? []
+        foreshadowings = try c.decodeIfPresent([ForeshadowingItem].self, forKey: .foreshadowings) ?? []
+        characterRelations = try c.decodeIfPresent([CharacterRelationItem].self, forKey: .characterRelations) ?? []
+        factions = try c.decodeIfPresent([FactionItem].self, forKey: .factions) ?? []
+        cultureRefs = try c.decodeIfPresent([CultureRefItem].self, forKey: .cultureRefs) ?? []
+    }
+}
+
+struct WorldBibleGenerationResult: Codable {
+    var projectTitle: String
+    var logline: String
+    var visualStyle: String
+    var bible: WorldBible
+    var assets: [StoryboardBreakdownResult.ExtractedAsset]
+
+    enum CodingKeys: String, CodingKey { case projectTitle, logline, visualStyle, bible, assets }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        projectTitle = try c.decodeIfPresent(String.self, forKey: .projectTitle) ?? ""
+        logline = try c.decodeIfPresent(String.self, forKey: .logline) ?? ""
+        visualStyle = try c.decodeIfPresent(String.self, forKey: .visualStyle) ?? ""
+        bible = try c.decodeIfPresent(WorldBible.self, forKey: .bible) ?? WorldBible()
+        assets = try c.decodeIfPresent([StoryboardBreakdownResult.ExtractedAsset].self, forKey: .assets) ?? []
+    }
+}
+
 struct DramaProject: Identifiable, Codable, Equatable {
     var id: String
     var workspacePath: String
@@ -175,12 +360,60 @@ struct DramaProject: Identifiable, Codable, Equatable {
     var aspectRatio: String // "16:9" | "9:16" | "1:1"
     var createdAt: Double
     var updatedAt: Double
+    var worldBible: WorldBible
     var assets: [AssetItem]
     var episodes: [EpisodeItem]
     var uploads: [UploadRecord]
     var exports: [ExportRecord]
     var directorConversationId: String
     var directorMessages: [DirectorMessage]
+
+    enum CodingKeys: String, CodingKey {
+        case id, workspacePath, title, logline, visualStyle, aspectRatio, createdAt, updatedAt
+        case worldBible, assets, episodes, uploads, exports, directorConversationId, directorMessages
+    }
+
+    init(
+        id: String,
+        workspacePath: String,
+        title: String,
+        logline: String,
+        visualStyle: String,
+        aspectRatio: String,
+        createdAt: Double,
+        updatedAt: Double,
+        worldBible: WorldBible = WorldBible(),
+        assets: [AssetItem],
+        episodes: [EpisodeItem],
+        uploads: [UploadRecord],
+        exports: [ExportRecord],
+        directorConversationId: String,
+        directorMessages: [DirectorMessage]
+    ) {
+        self.id = id; self.workspacePath = workspacePath; self.title = title; self.logline = logline
+        self.visualStyle = visualStyle; self.aspectRatio = aspectRatio; self.createdAt = createdAt; self.updatedAt = updatedAt
+        self.worldBible = worldBible; self.assets = assets; self.episodes = episodes; self.uploads = uploads
+        self.exports = exports; self.directorConversationId = directorConversationId; self.directorMessages = directorMessages
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? "ws-\(UUID().uuidString.prefix(8).lowercased())"
+        workspacePath = try c.decodeIfPresent(String.self, forKey: .workspacePath) ?? ""
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "未命名作品"
+        logline = try c.decodeIfPresent(String.self, forKey: .logline) ?? ""
+        visualStyle = try c.decodeIfPresent(String.self, forKey: .visualStyle) ?? ""
+        aspectRatio = try c.decodeIfPresent(String.self, forKey: .aspectRatio) ?? "16:9"
+        createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? Date().timeIntervalSince1970
+        updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? Date().timeIntervalSince1970
+        worldBible = try c.decodeIfPresent(WorldBible.self, forKey: .worldBible) ?? WorldBible()
+        assets = try c.decodeIfPresent([AssetItem].self, forKey: .assets) ?? []
+        episodes = try c.decodeIfPresent([EpisodeItem].self, forKey: .episodes) ?? []
+        uploads = try c.decodeIfPresent([UploadRecord].self, forKey: .uploads) ?? []
+        exports = try c.decodeIfPresent([ExportRecord].self, forKey: .exports) ?? []
+        directorConversationId = try c.decodeIfPresent(String.self, forKey: .directorConversationId) ?? ""
+        directorMessages = try c.decodeIfPresent([DirectorMessage].self, forKey: .directorMessages) ?? []
+    }
 
     var totalShots: Int {
         episodes.reduce(0) { $0 + $1.shots.count }

@@ -16,6 +16,7 @@ final class ProjectStore {
     static let shared = ProjectStore()
 
     static let standardSubfolders: [String] = [
+        "00_世界观",
         "01_剧本",
         "02_角色三视图",
         "03_场景与道具",
@@ -113,6 +114,11 @@ final class ProjectStore {
                 for i in msgs.indices { msgs[i].streaming = false }
                 proj.directorMessages = msgs
             }
+            if let bData = try? Data(contentsOf: root.appendingPathComponent("00_世界观/world_bible.json")),
+               let loadedBible = try? decoder.decode(WorldBible.self, from: bData),
+               !loadedBible.isEmpty {
+                proj.worldBible = loadedBible
+            }
             return proj
         }
 
@@ -176,6 +182,16 @@ final class ProjectStore {
             try? data.write(to: root.appendingPathComponent("anima.json"), options: .atomic)
         }
 
+        // 1.5 Save 00_世界观/world_bible.json & readable Markdown summary
+        let bibleDir = root.appendingPathComponent("00_世界观", isDirectory: true)
+        if !copy.worldBible.isEmpty {
+            if let bData = try? encoder.encode(copy.worldBible) {
+                try? bData.write(to: bibleDir.appendingPathComponent("world_bible.json"), options: .atomic)
+            }
+            let md = renderWorldBibleMarkdown(title: copy.title, logline: copy.logline, visualStyle: copy.visualStyle, bible: copy.worldBible)
+            try? md.write(to: bibleDir.appendingPathComponent("world_bible.md"), atomically: true, encoding: .utf8)
+        }
+
         // 2. Write readable per-episode Markdown scripts & JSON storyboards in 01_剧本/
         let scriptDir = root.appendingPathComponent("01_剧本", isDirectory: true)
         for ep in copy.episodes {
@@ -220,6 +236,49 @@ final class ProjectStore {
         } catch {
             return nil
         }
+    }
+
+    private func renderWorldBibleMarkdown(title: String, logline: String, visualStyle: String, bible: WorldBible) -> String {
+        var lines: [String] = ["# 《\(title)》世界观与总剧情设定", ""]
+        if !logline.isEmpty { lines.append("> \(logline)\n") }
+        if !visualStyle.isEmpty { lines.append("**全局画风锁**：\(visualStyle)\n") }
+        if !bible.premise.isEmpty { lines.append("## 世界观总纲\n\n\(bible.premise)\n") }
+        if !bible.powerRules.isEmpty { lines.append("## 核心法则与力量体系\n\n\(bible.powerRules)\n") }
+        if !bible.storyArcs.isEmpty {
+            lines.append("## 整体剧情线")
+            for a in bible.storyArcs {
+                lines.append("\n### \(a.phase) · \(a.title)\n- 梗概：\(a.summary)\n- 冲突：\(a.conflict)\n- 铺垫伏笔：\(a.foreshadowing)\n- 反转/回收：\(a.payoff)")
+            }
+            lines.append("")
+        }
+        if !bible.foreshadowings.isEmpty {
+            lines.append("## 伏笔与铺垫表")
+            for f in bible.foreshadowings {
+                lines.append("- **\(f.title)** [\(f.status)]：埋设于「\(f.setupAt)」→ 线索：\(f.clue) → 回收：\(f.payoffAt)")
+            }
+            lines.append("")
+        }
+        if !bible.characterRelations.isEmpty {
+            lines.append("## 人物关系")
+            for r in bible.characterRelations {
+                lines.append("- **\(r.sourceName) → \(r.targetName)**（\(r.relationType)）：\(r.description)｜暗线张力：\(r.secretTension)")
+            }
+            lines.append("")
+        }
+        if !bible.factions.isEmpty {
+            lines.append("## 组织势力")
+            for fac in bible.factions {
+                lines.append("\n### \(fac.name)\n- 信条：\(fac.ideology)\n- 力量体系：\(fac.powerSystem)\n- 核心成员：\(fac.keyMembers.joined(separator: "、"))\n- 势力关系：\(fac.relations)")
+            }
+            lines.append("")
+        }
+        if !bible.cultureRefs.isEmpty {
+            lines.append("## 文化考据与视觉转译")
+            for c in bible.cultureRefs {
+                lines.append("\n### \(c.origin) · \(c.motif)\n- 视觉元素：\(c.visualElements)\n- 剧情融入：\(c.storyIntegration)")
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func syncExternalEpisodeFiles(_ proj: DramaProject, root: URL) -> DramaProject {
