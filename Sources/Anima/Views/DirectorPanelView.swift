@@ -41,6 +41,19 @@ struct DirectorPanelView: View {
                     popoverWidth: 250
                 )
 
+                let hasMem = !(state.currentProject?.aiMemory.isEmpty ?? true)
+                GlassIconButton(
+                    systemImage: "brain",
+                    palette: p,
+                    active: hasMem,
+                    accent: hasMem ? p.ink : p.muted,
+                    size: 24,
+                    iconSize: 11,
+                    helpText: hasMem ? "AI 记忆与红线已生效（点击查看/编辑）" : "配置 AI 记忆与创作红线 (⌘M)"
+                ) {
+                    state.showAIMemorySheet = true
+                }
+
                 GlassIconButton(
                     systemImage: state.voice.isSpeaking
                         ? "speaker.wave.2.fill"

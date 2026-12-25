@@ -489,6 +489,38 @@ struct WorldBibleGenerationResult: Codable {
     }
 }
 
+struct ProjectAIMemory: Codable, Equatable {
+    /// Hard red lines: what AI must NEVER generate (names, plot tropes, styles, tone)
+    var forbiddenRules: String = ""
+    /// Fixed creative directives: what AI must ALWAYS follow
+    var preferredRules: String = ""
+    /// Evolving long-term memory that both the user and AI can update over time
+    var longTermMemory: String = ""
+
+    var isEmpty: Bool {
+        forbiddenRules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        preferredRules.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        longTermMemory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case forbiddenRules, preferredRules, longTermMemory
+    }
+
+    init(forbiddenRules: String = "", preferredRules: String = "", longTermMemory: String = "") {
+        self.forbiddenRules = forbiddenRules
+        self.preferredRules = preferredRules
+        self.longTermMemory = longTermMemory
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        forbiddenRules = try c.decodeIfPresent(String.self, forKey: .forbiddenRules) ?? ""
+        preferredRules = try c.decodeIfPresent(String.self, forKey: .preferredRules) ?? ""
+        longTermMemory = try c.decodeIfPresent(String.self, forKey: .longTermMemory) ?? ""
+    }
+}
+
 struct DramaProject: Identifiable, Codable, Equatable {
     var id: String
     var workspacePath: String
@@ -498,6 +530,7 @@ struct DramaProject: Identifiable, Codable, Equatable {
     var aspectRatio: String // "16:9" | "9:16" | "1:1"
     var createdAt: Double
     var updatedAt: Double
+    var aiMemory: ProjectAIMemory
     var worldBible: WorldBible
     var assets: [AssetItem]
     var episodes: [EpisodeItem]
@@ -508,7 +541,7 @@ struct DramaProject: Identifiable, Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case id, workspacePath, title, logline, visualStyle, aspectRatio, createdAt, updatedAt
-        case worldBible, assets, episodes, uploads, exports, directorConversationId, directorMessages
+        case aiMemory, worldBible, assets, episodes, uploads, exports, directorConversationId, directorMessages
     }
 
     init(
@@ -520,6 +553,7 @@ struct DramaProject: Identifiable, Codable, Equatable {
         aspectRatio: String,
         createdAt: Double,
         updatedAt: Double,
+        aiMemory: ProjectAIMemory = ProjectAIMemory(),
         worldBible: WorldBible = WorldBible(),
         assets: [AssetItem],
         episodes: [EpisodeItem],
@@ -530,7 +564,7 @@ struct DramaProject: Identifiable, Codable, Equatable {
     ) {
         self.id = id; self.workspacePath = workspacePath; self.title = title; self.logline = logline
         self.visualStyle = visualStyle; self.aspectRatio = aspectRatio; self.createdAt = createdAt; self.updatedAt = updatedAt
-        self.worldBible = worldBible; self.assets = assets; self.episodes = episodes; self.uploads = uploads
+        self.aiMemory = aiMemory; self.worldBible = worldBible; self.assets = assets; self.episodes = episodes; self.uploads = uploads
         self.exports = exports; self.directorConversationId = directorConversationId; self.directorMessages = directorMessages
     }
 
@@ -544,6 +578,7 @@ struct DramaProject: Identifiable, Codable, Equatable {
         aspectRatio = try c.decodeIfPresent(String.self, forKey: .aspectRatio) ?? "16:9"
         createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? Date().timeIntervalSince1970
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? Date().timeIntervalSince1970
+        aiMemory = try c.decodeIfPresent(ProjectAIMemory.self, forKey: .aiMemory) ?? ProjectAIMemory()
         worldBible = try c.decodeIfPresent(WorldBible.self, forKey: .worldBible) ?? WorldBible()
         assets = try c.decodeIfPresent([AssetItem].self, forKey: .assets) ?? []
         episodes = try c.decodeIfPresent([EpisodeItem].self, forKey: .episodes) ?? []

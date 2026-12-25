@@ -14,6 +14,7 @@ final class AppState: ObservableObject {
     @Published var directorOpen: Bool = true
     @Published var showAIScriptSheet: Bool = false
     @Published var showWorldBibleSheet: Bool = false
+    @Published var showAIMemorySheet: Bool = false
 
     @Published var env: EnvDiagnostics = EnvDiagnostics()
     @Published var models: [AgyModelInfo] = []
@@ -437,10 +438,11 @@ final class AppState: ObservableObject {
         }
 
         let bibleSummary = buildWorldBibleContext(proj.worldBible)
+        let memoryBlock = buildAIMemoryPromptBlock(proj.aiMemory)
 
         return """
-当前工作文件夹：\(proj.workspacePath)
-目录规范：00_世界观/ | 01_剧本/ | 02_角色三视图/ | 03_场景与道具/ | 04_分镜首图/ | 05_视频片段/ | 06_音频与配乐/ | 07_成片导出/
+\(memoryBlock.isEmpty ? "" : "\(memoryBlock)\n\n")当前工作文件夹：\(proj.workspacePath)
+目录规范：00_世界观/（含 ai_memory.md 记忆与红线） | 01_剧本/ | 02_角色三视图/ | 03_场景与道具/ | 04_分镜首图/ | 05_视频片段/ | 06_音频与配乐/ | 07_成片导出/
 漫剧名：《\(proj.title)》（画幅 \(proj.aspectRatio)）
 全局画风：\(proj.visualStyle.isEmpty ? "未设定" : proj.visualStyle)
 \(bibleSummary.isEmpty ? "" : "\n【世界观与总剧情设定】\n\(bibleSummary)\n")
@@ -449,6 +451,24 @@ final class AppState: ObservableObject {
 \(assetsDesc.isEmpty ? "暂无" : assetsDesc)
 \(shotDesc)
 """
+    }
+
+    func buildAIMemoryPromptBlock(_ mem: ProjectAIMemory) -> String {
+        guard !mem.isEmpty else { return "" }
+        var lines: [String] = ["【最高优先级创作铁律与 AI 长期记忆（每次生成/改写/起名/出图必须严格遵守，绝不得偏离！）】"]
+        let f = mem.forbiddenRules.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = mem.preferredRules.trimmingCharacters(in: .whitespacesAndNewlines)
+        let l = mem.longTermMemory.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !f.isEmpty {
+            lines.append("■ 严禁事项（红线禁忌，绝对禁止出现）：\n\(f)")
+        }
+        if !p.isEmpty {
+            lines.append("■ 固定要求（必须始终坚持）：\n\(p)")
+        }
+        if !l.isEmpty {
+            lines.append("■ 长期项目记忆：\n\(l)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     func buildWorldBibleContext(_ bible: WorldBible) -> String {
@@ -490,9 +510,10 @@ final class AppState: ObservableObject {
         activeBibleRequestId = reqId
 
         let existingContext = buildWorldBibleContext(proj.worldBible)
+        let memoryBlock = buildAIMemoryPromptBlock(proj.aiMemory)
         let prompt = """
-你是一名顶级长篇漫剧总策划兼世界观架构师（擅长神话学、古希腊悲剧结构、东亚奇幻与高张力连载剧作）。
-请根据用户的核心创意与参考文化，设计并优化一整套**结构化世界观总控设定（Story Bible）**，确保有强戏剧张力、环环相扣的前期铺垫与后期反转回收。
+\(memoryBlock.isEmpty ? "" : "\(memoryBlock)\n\n")你是一名顶级长篇漫剧总策划兼世界观架构师（擅长现代/架空奇幻叙事、神话原型转译与高张力连载剧作）。
+请严格遵守上面的【最高优先级创作铁律与 AI 长期记忆】（如有严禁古风、命名风格等红线，必须 100% 彻底执行，不得夹带任何违禁元素），根据用户的核心创意与参考文化，设计并优化一整套**结构化世界观总控设定（Story Bible）**，确保有强戏剧张力、环环相扣的前期铺垫与后期反转回收。
 
 【当前项目】《\(proj.title)》
 【用户创意 / 需求】
@@ -633,8 +654,9 @@ final class AppState: ObservableObject {
         activeScriptRequestId = reqId
 
         let bibleCtx = buildWorldBibleContext(proj.worldBible)
+        let memoryBlock = buildAIMemoryPromptBlock(proj.aiMemory)
         let prompt = """
-你是一名专业 AI 漫剧总导演兼编剧。请根据用户的创意与已确立的世界观总设定，直接产出一部可直接投入可灵 AI 生产的完整首集（或新一集）漫剧剧本与分镜。
+\(memoryBlock.isEmpty ? "" : "\(memoryBlock)\n\n")你是一名专业 AI 漫剧总导演兼编剧。请严格遵守上述【最高优先级创作铁律与 AI 长期记忆】，根据用户的创意与已确立的世界观总设定，直接产出一部可直接投入可灵 AI 生产的完整首集（或新一集）漫剧剧本与分镜。
 \(bibleCtx.isEmpty ? "" : "\n【已确立的全剧世界观、剧情线、人物/组织关系、伏笔与文化设定（务必严格遵循并主动埋入对应伏笔！）】\n\(bibleCtx)\n")
 用户本集创意与要求：
 \(idea)
@@ -863,7 +885,8 @@ final class AppState: ObservableObject {
 \(buildProjectContext())
 ---
 你是 Anima 漫剧工作台的 AI 导演助手，统一使用中文回复。
-你当前工作目录就是用户的漫剧工作文件夹，你可以直接读写 `anima.json`、`00_世界观/world_bible.json`、`00_世界观/world_bible.md`、`01_剧本/` 等本地文件；你修改完成后工作台会自动从磁盘热同步刷新界面（对话期间不会覆盖你的修改）。
+你必须严格遵守上下文最顶部的【最高优先级创作铁律与 AI 长期记忆】，任何剧情、角色名、台词、设定、生图提示词都不得违反红线禁忌。
+你当前工作目录就是用户的漫剧工作文件夹，你可以直接读写 `00_世界观/ai_memory.md`（AI 记忆与红线规则）、`anima.json`、`00_世界观/world_bible.json`、`00_世界观/world_bible.md`、`01_剧本/` 等本地文件；当用户要求“记住/禁止/修改提示词规则/更新长期记忆”时，请直接按 `## 严禁事项（红线禁忌）`、`## 固定要求（必须坚持）`、`## 长期项目记忆` 三个二级标题更新 `00_世界观/ai_memory.md`，工作台会在你回复结束后自动热同步刷新界面。
 当用户要求生图、生视频、查可灵额度或管理主体库（Elements）时，优先调用已安装的 kling-ai MCP 工具，并在最终回复中清晰贴出生成的图片/视频直链 URL 与 generationId，以便工作台自动捕获并一键回填。
 
 【用户指令】
@@ -1009,8 +1032,9 @@ final class AppState: ObservableObject {
             "- [\($0.kind.rawValue)] \($0.name)：\($0.summary)\($0.githubUrl.isEmpty ? "" : "（图床：\($0.githubUrl)）")"
         }.joined(separator: "\n")
 
+        let memoryBlock = buildAIMemoryPromptBlock(proj.aiMemory)
         let prompt = """
-你是一名专业 AI 漫剧分镜导演。将以下剧本拆解为适合 Kling 4.0/4.5 执行的结构化分镜。
+\(memoryBlock.isEmpty ? "" : "\(memoryBlock)\n\n")你是一名专业 AI 漫剧分镜导演。请严格遵守上述创作红线与记忆，将以下剧本拆解为适合 Kling 4.0/4.5 执行的结构化分镜。
 全局画风：\(proj.visualStyle.isEmpty ? "高品质电影级动漫风格" : proj.visualStyle)
 画幅：\(proj.aspectRatio)
 目标镜头数：约 \(shotCount) 个镜头。
@@ -1466,6 +1490,11 @@ final class AppState: ObservableObject {
             if ["写剧本", "打开写剧本", "创建剧本", "ai写剧本", "生成剧本"].contains(norm) {
                 showAIScriptSheet = true
                 showToast("语音控制：已打开 AI 创建剧本")
+                return
+            }
+            if ["打开记忆", "记忆", "ai记忆", "打开规则", "创作规则", "提示词记忆"].contains(norm) {
+                showAIMemorySheet = true
+                showToast("语音控制：已打开 AI 记忆与红线规则")
                 return
             }
             if ["新建一集", "新增一集", "加一集"].contains(norm) {

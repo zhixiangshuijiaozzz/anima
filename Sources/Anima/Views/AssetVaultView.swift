@@ -675,39 +675,41 @@ struct AssetVaultView: View {
             return slot.prompt
         }
         let base = asset.prompt.isEmpty ? "\(asset.name)，\(asset.summary)" : asset.prompt
-        let style = visualStyle.isEmpty ? "高品质电影级国漫厚涂质感，精细光影，统一色板" : visualStyle
+        let style = visualStyle.isEmpty ? "高品质电影级现代动漫厚涂质感，精细光影，统一色板" : visualStyle
+        let forbid = state.currentProject?.aiMemory.forbiddenRules.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let redLineNote = forbid.isEmpty ? "" : "。风格避忌：\(forbid.replacingOccurrences(of: "\n", with: " "))"
 
         switch (asset.kind, slot.angleKey) {
         case (.character, "turnaround"):
-            return "专业动画角色三视图设定表（Character Turnaround Sheet），16:9 横构图，同一角色并排展示「正面全身、90度侧面全身、180度背面全身」，站姿端正、三视图身高比例严格一致，纯中性浅灰白背景无复杂阴影，清晰展示五官、服装剪裁与配饰结构。角色设定：\(base)。画风：\(style)"
+            return "专业动画角色三视图设定表（Character Turnaround Sheet），16:9 横构图，同一角色并排展示「正面全身、90度侧面全身、180度背面全身」，站姿端正、三视图身高比例严格一致，纯中性浅灰白背景无复杂阴影，清晰展示五官、服装剪裁与配饰结构。角色设定：\(base)。画风：\(style)\(redLineNote)"
         case (.character, "front"):
-            return "动画角色标准正面全身定妆照（Front View），平视镜头居中，表情自然沉稳，中性棚拍柔光，五官清晰、服装层次与材质完整可见，干净纯色背景。角色设定：\(base)。画风：\(style)"
+            return "动画角色标准正面全身定妆照（Front View），平视镜头居中，表情自然沉稳，中性棚拍柔光，五官清晰、服装层次与材质完整可见，干净纯色背景。角色设定：\(base)。画风：\(style)\(redLineNote)"
         case (.character, "three_quarter"):
-            return "动画角色 3/4 半侧面立体全身视图（3/4 View），带电影级轮廓侧光与体积感，展现角色动态气质、面部立体结构与服装立体褶皱。角色设定：\(base)。画风：\(style)"
+            return "动画角色 3/4 半侧面立体全身视图（3/4 View），带电影级轮廓侧光与体积感，展现角色动态气质、面部立体结构与服装立体褶皱。角色设定：\(base)。画风：\(style)\(redLineNote)"
         case (.character, "side"):
-            return "动画角色 90 度纯侧面全身视图（Side Profile View），严格保持与正面定妆照完全一致的发型厚度、鼻梁下颌轮廓、身高比例与腰间武器佩饰，纯中性背景。角色设定：\(base)。画风：\(style)"
+            return "动画角色 90 度纯侧面全身视图（Side Profile View），严格保持与正面定妆照完全一致的发型厚度、鼻梁下颌轮廓、身高比例与腰间武器佩饰，纯中性背景。角色设定：\(base)。画风：\(style)\(redLineNote)"
         case (.character, "back"):
-            return "动画角色 180 度背面全身视图（Back View），严格保持与正面图完全一致的发尾层次、披风剪裁、背部护具与武器背负细节，纯中性背景。角色设定：\(base)。画风：\(style)"
+            return "动画角色 180 度背面全身视图（Back View），严格保持与正面图完全一致的发尾层次、披风剪裁、背部护具与武器背负细节，纯中性背景。角色设定：\(base)。画风：\(style)\(redLineNote)"
         case (.character, "closeup"):
-            return "动画角色面部高精度特写与表情设定表（Expression Sheet），2x2 构图展示同一张脸的 4 种情绪：冷静克制、警觉凝视、压抑愤怒、脆弱隐忍，五官特征严格锁定一致。角色设定：\(base)。画风：\(style)"
+            return "动画角色面部高精度特写与表情设定表（Expression Sheet），2x2 构图展示同一张脸的 4 种情绪：冷静克制、警觉凝视、压抑愤怒、脆弱隐忍，五官特征严格锁定一致。角色设定：\(base)。画风：\(style)\(redLineNote)"
         case (.scene, "wide"):
-            return "动画电影场景全景建立概念图（Wide Establishing Shot），24mm 广角，完整交代建筑结构、空间尺度、空气透视、主光源方向与整体色彩氛围，无人物占位。场景设定：\(base)。画风：\(style)"
+            return "动画电影场景全景建立概念图（Wide Establishing Shot），24mm 广角，完整交代建筑结构、空间尺度、空气透视、主光源方向与整体色彩氛围，无人物占位。场景设定：\(base)。画风：\(style)\(redLineNote)"
         case (.scene, "front"):
-            return "场景主景正面视角（Front Hero Angle），平视 35mm 电影镜头正对空间核心主体（主座/主建筑/主通道），细致刻画材质纹理、光影层次与前景纵深。场景设定：\(base)。画风：\(style)"
+            return "场景主景正面视角（Front Hero Angle），平视 35mm 电影镜头正对空间核心主体（主座/主建筑/主通道），细致刻画材质纹理、光影层次与前景纵深。场景设定：\(base)。画风：\(style)\(redLineNote)"
         case (.scene, "reverse"):
-            return "同一空间的 180 度反向视角（Reverse Shot Angle），站在主景前向后回望来路、门廊或窗外景色，与主景保持完全一致的建筑材质、地板纹路、色温与光线方向，用于影视正反打镜头。场景设定：\(base)。画风：\(style)"
+            return "同一空间的 180 度反向视角（Reverse Shot Angle），站在主景前向后回望来路、门廊或窗外景色，与主景保持完全一致的建筑材质、地板纹路、色温与光线方向，用于影视正反打镜头。场景设定：\(base)。画风：\(style)\(redLineNote)"
         case (.scene, "left"):
-            return "同一空间的左侧 90 度视角（Left Side Angle），展现左侧墙面/廊柱/侧窗逆光与局部陈设结构，材质光影与全景图严格一致。场景设定：\(base)。画风：\(style)"
+            return "同一空间的左侧 90 度视角（Left Side Angle），展现左侧墙面/廊柱/侧窗逆光与局部陈设结构，材质光影与全景图严格一致。场景设定：\(base)。画风：\(style)\(redLineNote)"
         case (.scene, "right"):
-            return "同一空间的右侧 -90 度视角（Right Side Angle），展现右侧建筑结构、道具陈设与暗部空间层次，材质光影与全景图严格一致。场景设定：\(base)。画风：\(style)"
+            return "同一空间的右侧 -90 度视角（Right Side Angle），展现右侧建筑结构、道具陈设与暗部空间层次，材质光影与全景图严格一致。场景设定：\(base)。画风：\(style)\(redLineNote)"
         case (.scene, "topdown"):
-            return "同一场景的垂直俯视平面布局概念图（Top-Down Architectural Floorplan View），清晰展示空间分区、门窗通道、主光源位置与人物走位动线，风格统一。场景设定：\(base)。画风：\(style)"
+            return "同一场景的垂直俯视平面布局概念图（Top-Down Architectural Floorplan View），清晰展示空间分区、门窗通道、主光源位置与人物走位动线，风格统一。场景设定：\(base)。画风：\(style)\(redLineNote)"
         case (.prop, "detail"):
-            return "关键道具微距细节特写（Close-up Detail View），清晰展现表面铭文、磨损裂纹、金属/器物纹理与局部发光结构，棚拍暗背景高对比打光。道具设定：\(base)。画风：\(style)"
+            return "关键道具微距细节特写（Close-up Detail View），清晰展现表面铭文、磨损裂纹、金属/器物纹理与局部发光结构，棚拍暗背景高对比打光。道具设定：\(base)。画风：\(style)\(redLineNote)"
         case (.prop, "active"):
-            return "关键道具激发态与手持比例展示（Active State & Scale），展现灵辉/特效激活时的能量光效与光影氛围。道具设定：\(base)。画风：\(style)"
+            return "关键道具激发态与手持比例展示（Active State & Scale），展现灵辉/特效激活时的能量光效与光影氛围。道具设定：\(base)。画风：\(style)\(redLineNote)"
         default:
-            return "\(base)。画风：\(style)"
+            return "\(base)。画风：\(style)\(redLineNote)"
         }
     }
 

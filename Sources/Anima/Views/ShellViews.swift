@@ -166,6 +166,19 @@ struct TopBarView: View {
                         .buttonStyle(.plain)
                         .help(micActive ? "停止收音，文字保留在输入框等你点发送 (⌘⇧V)" : "开启 Apple 语音口述，实时填入输入框，手动点发送 (⌘⇧V)")
 
+                        let hasMemory = !(state.currentProject?.aiMemory.isEmpty ?? true)
+                        GlassIconButton(
+                            systemImage: "brain",
+                            palette: p,
+                            active: hasMemory,
+                            accent: hasMemory ? p.ink : p.secondary,
+                            size: 28,
+                            iconSize: 13,
+                            helpText: "AI 记忆与创作红线 (⌘M)"
+                        ) {
+                            state.showAIMemorySheet = true
+                        }
+
                         GlassIconButton(
                             systemImage: "wand.and.stars",
                             palette: p,

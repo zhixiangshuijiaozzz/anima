@@ -50,6 +50,13 @@ struct AnimaApp: App {
                     state.toggleVoiceDirectorControl()
                 }
                 .keyboardShortcut("v", modifiers: [.command, .shift])
+
+                Button("AI 记忆与创作红线…") {
+                    if state.currentProject != nil {
+                        state.showAIMemorySheet = true
+                    }
+                }
+                .keyboardShortcut("m", modifiers: .command)
             }
         }
     }
@@ -125,6 +132,9 @@ struct AnimaRootView: View {
         }
         .sheet(isPresented: $state.showWorldBibleSheet) {
             AIWorldBibleSheet(state: state)
+        }
+        .sheet(isPresented: $state.showAIMemorySheet) {
+            AIMemorySheet(state: state)
         }
     }
 

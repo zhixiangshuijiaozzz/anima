@@ -124,6 +124,10 @@ final class ProjectStore {
                !loadedBible.isEmpty {
                 proj.worldBible = loadedBible
             }
+            // Load AI memory from 00_世界观/ai_memory.md if present (allows AI CLI or user to directly edit memory file)
+            if let mdMem = loadAIMemoryMarkdown(at: root) {
+                proj.aiMemory = mdMem
+            }
             return proj
         }
 
@@ -187,7 +191,7 @@ final class ProjectStore {
             try? data.write(to: root.appendingPathComponent("anima.json"), options: .atomic)
         }
 
-        // 1.5 Save 00_世界观/world_bible.json & readable Markdown summary
+        // 1.5 Save 00_世界观/world_bible.json, world_bible.md & ai_memory.md
         let bibleDir = root.appendingPathComponent("00_世界观", isDirectory: true)
         if !copy.worldBible.isEmpty {
             if let bData = try? encoder.encode(copy.worldBible) {
@@ -195,6 +199,11 @@ final class ProjectStore {
             }
             let md = renderWorldBibleMarkdown(title: copy.title, logline: copy.logline, visualStyle: copy.visualStyle, bible: copy.worldBible)
             try? md.write(to: bibleDir.appendingPathComponent("world_bible.md"), atomically: true, encoding: .utf8)
+        }
+        let memURL = bibleDir.appendingPathComponent("ai_memory.md")
+        if !copy.aiMemory.isEmpty || FileManager.default.fileExists(atPath: memURL.path) {
+            let memMD = renderAIMemoryMarkdown(copy.aiMemory)
+            try? memMD.write(to: memURL, atomically: true, encoding: .utf8)
         }
 
         // 2. Write readable per-episode Markdown scripts & JSON storyboards in 01_剧本/
@@ -241,7 +250,8 @@ final class ProjectStore {
         let fm = FileManager.default
         var candidates: [URL] = [
             root.appendingPathComponent("anima.json"),
-            root.appendingPathComponent("00_世界观/world_bible.json")
+            root.appendingPathComponent("00_世界观/world_bible.json"),
+            root.appendingPathComponent("00_世界观/ai_memory.md")
         ]
         let scriptDir = root.appendingPathComponent("01_剧本", isDirectory: true)
         if let items = try? fm.contentsOfDirectory(at: scriptDir, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]) {
@@ -275,6 +285,49 @@ final class ProjectStore {
         } catch {
             return nil
         }
+    }
+
+    private func renderAIMemoryMarkdown(_ mem: ProjectAIMemory) -> String {
+        """
+# AI 创作记忆与红线规则
+
+> 本文件由 Anima 工作台与 AI 导演共同维护；每次推演世界观、写剧本、拆镜、对话与生图都会作为最高优先级铁律注入。
+
+## 严禁事项（红线禁忌）
+\(mem.forbiddenRules.trimmingCharacters(in: .whitespacesAndNewlines))
+
+## 固定要求（必须坚持）
+\(mem.preferredRules.trimmingCharacters(in: .whitespacesAndNewlines))
+
+## 长期项目记忆
+\(mem.longTermMemory.trimmingCharacters(in: .whitespacesAndNewlines))
+"""
+    }
+
+    private func loadAIMemoryMarkdown(at root: URL) -> ProjectAIMemory? {
+        let url = root.appendingPathComponent("00_世界观/ai_memory.md")
+        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        func extractSection(_ header: String) -> String {
+            guard let startRange = normalized.range(of: "## \(header)") else { return "" }
+            let afterHeader = normalized[startRange.upperBound...]
+            let lines = afterHeader.components(separatedBy: "\n").dropFirst()
+            var collected: [String] = []
+            for line in lines {
+                if line.trimmingCharacters(in: .whitespaces).hasPrefix("## ") { break }
+                collected.append(line)
+            }
+            return collected.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let f = extractSection("严禁事项（红线禁忌）")
+        let p = extractSection("固定要求（必须坚持）")
+        let l = extractSection("长期项目记忆")
+        if f.isEmpty && p.isEmpty && l.isEmpty {
+            // If AI wrote plain unstructured markdown, keep it safely in longTermMemory
+            let fallback = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+            return fallback.isEmpty ? nil : ProjectAIMemory(longTermMemory: fallback)
+        }
+        return ProjectAIMemory(forbiddenRules: f, preferredRules: p, longTermMemory: l)
     }
 
     private func renderWorldBibleMarkdown(title: String, logline: String, visualStyle: String, bible: WorldBible) -> String {
