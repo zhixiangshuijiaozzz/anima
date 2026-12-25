@@ -316,12 +316,21 @@ struct EnvDiagnostics: Sendable {
     var ffmpegVersion: String = ""
 }
 
-// MARK: - AI Structured Schemas (Breakdown & Full Script Creation)
+// MARK: - AI Structured Schemas (Breakdown & Full Script Creation, tolerant decoding)
 
 struct StoryboardBreakdownResult: Codable {
     var summary: String
     var assets: [ExtractedAsset]
     var shots: [ExtractedShot]
+
+    enum CodingKeys: String, CodingKey { case summary, assets, shots }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        assets = try c.decodeIfPresent([ExtractedAsset].self, forKey: .assets) ?? []
+        shots = try c.decodeIfPresent([ExtractedShot].self, forKey: .shots) ?? []
+    }
 
     struct ExtractedAsset: Codable {
         var kind: String
@@ -329,6 +338,17 @@ struct StoryboardBreakdownResult: Codable {
         var summary: String
         var prompt: String
         var tags: [String]
+
+        enum CodingKeys: String, CodingKey { case kind, name, summary, prompt, tags }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try c.decodeIfPresent(String.self, forKey: .kind) ?? "character"
+            name = try c.decodeIfPresent(String.self, forKey: .name) ?? "未命名"
+            summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+            prompt = try c.decodeIfPresent(String.self, forKey: .prompt) ?? ""
+            tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        }
     }
 
     struct ExtractedShot: Codable {
@@ -341,6 +361,27 @@ struct StoryboardBreakdownResult: Codable {
         var visualPrompt: String
         var dialogue: String
         var sfx: String
+
+        enum CodingKeys: String, CodingKey { case code, title, shotType, cameraMove, durationSec, assetNames, visualPrompt, dialogue, sfx }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            code = try c.decodeIfPresent(String.self, forKey: .code) ?? ""
+            title = try c.decodeIfPresent(String.self, forKey: .title) ?? "新镜头"
+            shotType = try c.decodeIfPresent(String.self, forKey: .shotType) ?? "中景"
+            cameraMove = try c.decodeIfPresent(String.self, forKey: .cameraMove) ?? "缓慢推轨"
+            if let i = try? c.decodeIfPresent(Int.self, forKey: .durationSec) {
+                durationSec = i
+            } else if let d = try? c.decodeIfPresent(Double.self, forKey: .durationSec) {
+                durationSec = Int(d.rounded())
+            } else {
+                durationSec = 5
+            }
+            assetNames = try c.decodeIfPresent([String].self, forKey: .assetNames) ?? []
+            visualPrompt = try c.decodeIfPresent(String.self, forKey: .visualPrompt) ?? ""
+            dialogue = try c.decodeIfPresent(String.self, forKey: .dialogue) ?? ""
+            sfx = try c.decodeIfPresent(String.self, forKey: .sfx) ?? ""
+        }
     }
 }
 
@@ -352,4 +393,17 @@ struct AIScriptCreationResult: Codable {
     var script: String
     var assets: [StoryboardBreakdownResult.ExtractedAsset]
     var shots: [StoryboardBreakdownResult.ExtractedShot]
+
+    enum CodingKeys: String, CodingKey { case projectTitle, logline, visualStyle, episodeTitle, script, assets, shots }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        projectTitle = try c.decodeIfPresent(String.self, forKey: .projectTitle) ?? ""
+        logline = try c.decodeIfPresent(String.self, forKey: .logline) ?? ""
+        visualStyle = try c.decodeIfPresent(String.self, forKey: .visualStyle) ?? ""
+        episodeTitle = try c.decodeIfPresent(String.self, forKey: .episodeTitle) ?? "第 1 集"
+        script = try c.decodeIfPresent(String.self, forKey: .script) ?? ""
+        assets = try c.decodeIfPresent([StoryboardBreakdownResult.ExtractedAsset].self, forKey: .assets) ?? []
+        shots = try c.decodeIfPresent([StoryboardBreakdownResult.ExtractedShot].self, forKey: .shots) ?? []
+    }
 }

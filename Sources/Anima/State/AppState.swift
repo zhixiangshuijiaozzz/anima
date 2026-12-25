@@ -24,6 +24,7 @@ final class AppState: ObservableObject {
     @Published var breakdownStatus: String = ""
     @Published var creatingScript: Bool = false
     @Published var createScriptStatus: String = ""
+    @Published var createScriptError: String? = nil
     @Published var toastMessage: String? = nil
 
     @Published var pendingDirectorAttachment: AttachedImage? = nil
@@ -389,7 +390,8 @@ final class AppState: ObservableObject {
     func createScriptWithAI(idea: String, genreStyle: String, aspectRatio: String, shotCount: Int, asNewEpisode: Bool) {
         guard let proj = currentProject, !creatingScript else { return }
         creatingScript = true
-        createScriptStatus = "AGY 正在构思世界观、角色三视图设定与分镜剧本…"
+        createScriptError = nil
+        createScriptStatus = "正在调用 AGY 生成世界观、剧本与分镜…"
         let reqId = UUID().uuidString
         activeScriptRequestId = reqId
 
@@ -439,9 +441,15 @@ final class AppState: ObservableObject {
                 self.createScriptStatus = ""
 
                 guard !res.cancelled else { return }
-                guard let data = res.structuredOutputData,
-                      let decoded = try? JSONDecoder().decode(AIScriptCreationResult.self, from: data) else {
-                    self.showToast("AI 未返回有效结构化剧本，请重试")
+                guard let data = res.structuredOutputData else {
+                    self.createScriptError = "AGY 未返回结构化 JSON（原文片段：\(res.content.prefix(120))）"
+                    return
+                }
+                let decoded: AIScriptCreationResult
+                do {
+                    decoded = try JSONDecoder().decode(AIScriptCreationResult.self, from: data)
+                } catch {
+                    self.createScriptError = "解析剧本 JSON 失败：\(error.localizedDescription)"
                     return
                 }
 
@@ -548,6 +556,7 @@ final class AppState: ObservableObject {
                 self.creatingScript = false
                 self.activeScriptRequestId = nil
                 self.createScriptStatus = ""
+                self.createScriptError = error.localizedDescription
                 self.showToast("AI 生成失败：\(error.localizedDescription)")
             }
         }

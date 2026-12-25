@@ -41,15 +41,6 @@ struct DirectorPanelView: View {
                     popoverWidth: 250
                 )
 
-                GlassDropdown(
-                    selection: $state.selectedEffort,
-                    options: effortOptions,
-                    palette: p,
-                    compact: true,
-                    maxWidth: 78,
-                    popoverWidth: 145
-                )
-
                 GlassIconButton(
                     systemImage: "arrow.counterclockwise",
                     palette: p,

@@ -462,6 +462,17 @@ struct AIScriptCreatorSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: 9))
             }
 
+            if let err = state.createScriptError {
+                Text(err)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(p.danger)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(p.dangerSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+            }
+
             HStack {
                 Spacer()
                 if state.creatingScript {

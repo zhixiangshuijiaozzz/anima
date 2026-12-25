@@ -318,7 +318,8 @@ final class AgyRunner: @unchecked Sendable {
         if let m = model, !m.isEmpty {
             args.append(contentsOf: ["--model", m])
         }
-        if let ef = effort, !ef.isEmpty {
+        // Only pass --effort when the chosen model ID doesn't already encode an effort tier (e.g. gemini-4-neon-high)
+        if let ef = effort, !ef.isEmpty, !Self.modelAlreadySpecifiesEffort(model) {
             args.append(contentsOf: ["--effort", ef])
         }
         if let sp = schemaPath {
@@ -607,6 +608,12 @@ final class AgyRunner: @unchecked Sendable {
                 ))
             }
         }
+    }
+
+    private static func modelAlreadySpecifiesEffort(_ model: String?) -> Bool {
+        guard let m = model?.lowercased(), !m.isEmpty else { return false }
+        let suffixes = ["-none", "-low", "-medium", "-high", "-xhigh", "-max"]
+        return suffixes.contains { m.hasSuffix($0) }
     }
 
     private static func extractToolDetail(from su: [String: Any]) -> String {
