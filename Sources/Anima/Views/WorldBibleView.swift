@@ -557,9 +557,13 @@ struct AIWorldBibleSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("核心脑洞 / 剧情想法")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(p.secondary)
+                HStack {
+                    Text("核心脑洞 / 剧情想法")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(p.secondary)
+                    Spacer()
+                    VoiceDictationChip(voice: state.voice, target: .worldBibleIdea, palette: p, text: $idea)
+                }
                 ZStack(alignment: .topLeading) {
                     if idea.isEmpty {
                         Text("描述你的故事核心设定、力量规则、想埋的铺垫或角色方向…")

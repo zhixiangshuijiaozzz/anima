@@ -42,6 +42,26 @@ struct DirectorPanelView: View {
                 )
 
                 GlassIconButton(
+                    systemImage: state.voice.isSpeaking
+                        ? "speaker.wave.2.fill"
+                        : (state.config.voiceSpeakReply ? "speaker.wave.2" : "speaker.slash"),
+                    palette: p,
+                    active: state.config.voiceSpeakReply || state.voice.isSpeaking,
+                    accent: state.voice.isSpeaking ? p.positive : (state.config.voiceSpeakReply ? p.ink : p.muted),
+                    size: 24,
+                    iconSize: 11,
+                    helpText: state.voice.isSpeaking
+                        ? "正在朗读（点击停止）"
+                        : (state.config.voiceSpeakReply ? "已开启 AI 语音播报回复（点击静音）" : "开启 AI 语音播报回复")
+                ) {
+                    if state.voice.isSpeaking {
+                        state.voice.stopSpeaking()
+                    } else {
+                        state.toggleVoiceSpeakReply()
+                    }
+                }
+
+                GlassIconButton(
                     systemImage: "arrow.counterclockwise",
                     palette: p,
                     size: 24,
@@ -167,6 +187,26 @@ struct DirectorPanelView: View {
                         GlassIconButton(systemImage: "doc.on.clipboard", palette: p, size: 26, iconSize: 12, helpText: "粘贴截图到 GitHub") {
                             pasteClipboardImageToGitHub()
                         }
+
+                        let micListening = state.voice.isListening && state.voice.activeTarget == .directorCommand
+                        Button {
+                            state.toggleVoiceDirectorControl()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: micListening ? "waveform" : "mic.fill")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(micListening ? p.danger : p.secondary)
+                                Text(micListening ? "停止发送" : "语音对话")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(micListening ? p.danger : p.secondary)
+                            }
+                            .padding(.horizontal, 9)
+                            .frame(height: 26)
+                            .background(micListening ? p.dangerSoft : p.soft)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help("调用 Apple 语音直接对话或下达控制指令 (⌘⇧V)")
 
                         Spacer()
 

@@ -153,6 +153,10 @@ cat > "$CONTENTS/Info.plist" <<EOF
     <string>14.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Anima 需要访问麦克风以启用 Apple 语音控制与 AI 导演台语音对话。</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>Anima 使用 Apple 原生语音识别将您的口述内容实时转为指令或漫剧创意。</string>
     <key>NSPrincipalClass</key>
     <string>NSApplication</string>
 </dict>

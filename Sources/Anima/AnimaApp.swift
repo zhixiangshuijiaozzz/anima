@@ -43,6 +43,13 @@ struct AnimaApp: App {
                     }
                 }
                 .keyboardShortcut("n", modifiers: .command)
+
+                Divider()
+
+                Button("Apple 语音对话与控制") {
+                    state.toggleVoiceDirectorControl()
+                }
+                .keyboardShortcut("v", modifiers: [.command, .shift])
             }
         }
     }
@@ -86,6 +93,13 @@ struct AnimaRootView: View {
                 StatusBarView(state: state)
             }
             .ignoresSafeArea(.container, edges: .top)
+
+            VStack {
+                Spacer()
+                VoiceFloatingHUD(state: state, voice: state.voice)
+                    .padding(.bottom, 34)
+            }
+            .allowsHitTesting(state.voice.isListening || state.voice.errorMessage != nil)
         }
         .sheet(isPresented: $state.showAIScriptSheet) {
             AIScriptCreatorSheet(state: state)

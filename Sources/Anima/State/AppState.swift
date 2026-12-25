@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 
@@ -32,6 +33,9 @@ final class AppState: ObservableObject {
     @Published var toastMessage: String? = nil
 
     @Published var pendingDirectorAttachment: AttachedImage? = nil
+
+    let voice = VoiceControlService()
+    private var voiceCancellable: AnyCancellable? = nil
 
     private var activeChatRequestId: String? = nil
     private var activeBreakdownRequestId: String? = nil
@@ -75,6 +79,10 @@ final class AppState: ObservableObject {
         self.config = loadedCfg
         self.selectedModel = loadedCfg.agy.defaultModel
         self.selectedEffort = loadedCfg.agy.defaultEffort
+
+        self.voiceCancellable = voice.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
 
         // Restore last workspace ONLY if it still exists on disk; never generate fake sample data!
         if !loadedCfg.lastWorkspacePath.isEmpty,
@@ -866,6 +874,14 @@ final class AppState: ObservableObject {
                     msg.streaming = false
                     msg.statusText = ""
                 }
+                if !finalRes.cancelled, self.config.voiceSpeakReply {
+                    let spokenText = finalRes.content.isEmpty
+                        ? (self.currentProject?.directorMessages.first(where: { $0.id == assistantId })?.content ?? "")
+                        : finalRes.content
+                    if !spokenText.isEmpty {
+                        self.voice.speak(spokenText)
+                    }
+                }
             } catch {
                 self.streamingDirector = false
                 self.activeChatRequestId = nil
@@ -1257,5 +1273,133 @@ final class AppState: ObservableObject {
             )
         }
         showToast("已存为角色资产")
+    }
+
+    // MARK: - Apple Voice Control & Spoken Dialogue
+
+    func toggleVoiceAutoSend() {
+        var next = config
+        next.voiceAutoSend.toggle()
+        saveConfig(next)
+        showToast(next.voiceAutoSend ? "语音停顿自动发送已开启" : "已切换为手动结束语音")
+    }
+
+    func toggleVoiceSpeakReply() {
+        var next = config
+        next.voiceSpeakReply.toggle()
+        saveConfig(next)
+        if !next.voiceSpeakReply {
+            voice.stopSpeaking()
+        }
+        showToast(next.voiceSpeakReply ? "已开启 AI 语音播报回复" : "已静音 AI 回复播报")
+    }
+
+    /// Global voice control & AI director dialogue toggle (⌘⇧V or topbar/composer mic)
+    func toggleVoiceDirectorControl() {
+        guard currentProject != nil else {
+            showToast("请先打开一个漫剧工作文件夹")
+            return
+        }
+        voice.toggleListening(
+            target: .directorCommand,
+            autoSubmit: config.voiceAutoSend
+        ) { [weak self] finalText, _ in
+            Task { @MainActor [weak self] in
+                self?.handleSpokenDirectorInput(finalText)
+            }
+        }
+    }
+
+    /// Routes short unambiguous navigation/action commands locally,
+    /// and dispatches all natural conversation directly to the AI director.
+    func handleSpokenDirectorInput(_ rawText: String) {
+        let trimmed = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        // Normalize short commands (strip trailing Chinese/English punctuation)
+        let norm = trimmed
+            .trimmingCharacters(in: CharacterSet(charactersIn: "。，！？.,!? "))
+            .replacingOccurrences(of: " ", with: "")
+            .lowercased()
+
+        // Only match short explicit UI commands (<= 10 chars) so creative ideas never get hijacked
+        if norm.count <= 10 {
+            if ["世界观", "打开世界观", "切到世界观", "切换世界观", "看世界观"].contains(norm) {
+                activeTab = .bible
+                showToast("语音控制：已切换至世界观")
+                return
+            }
+            if ["分镜", "打开分镜", "切到分镜", "切换分镜", "看分镜"].contains(norm) {
+                activeTab = .storyboard
+                showToast("语音控制：已切换至分镜")
+                return
+            }
+            if ["资产", "打开资产", "切到资产", "切换资产", "角色库", "图床"].contains(norm) {
+                activeTab = .assets
+                showToast("语音控制：已切换至资产库")
+                return
+            }
+            if ["画布", "打开画布", "切到画布", "切换画布", "节点画布"].contains(norm) {
+                activeTab = .canvas
+                showToast("语音控制：已切换至画布")
+                return
+            }
+            if ["合成", "打开合成", "切到合成", "切换合成", "时间轴"].contains(norm) {
+                activeTab = .timeline
+                showToast("语音控制：已切换至合成")
+                return
+            }
+            if ["设置", "打开设置", "系统设置"].contains(norm) {
+                activeTab = .settings
+                showToast("语音控制：已打开设置")
+                return
+            }
+            if ["推演世界观", "打开推演世界观", "生成世界观", "ai推演世界观"].contains(norm) {
+                activeTab = .bible
+                showWorldBibleSheet = true
+                showToast("语音控制：已打开 AI 推演世界观")
+                return
+            }
+            if ["写剧本", "打开写剧本", "创建剧本", "ai写剧本", "生成剧本"].contains(norm) {
+                showAIScriptSheet = true
+                showToast("语音控制：已打开 AI 创建剧本")
+                return
+            }
+            if ["新建一集", "新增一集", "加一集"].contains(norm) {
+                addEpisode()
+                showToast("语音控制：已新建一集")
+                return
+            }
+            if ["停止", "停止生成", "取消生成", "停一下"].contains(norm) {
+                if streamingDirector { cancelDirectorStream() }
+                if creatingScript { cancelScriptCreation() }
+                if generatingBible { cancelWorldBibleGeneration() }
+                voice.stopSpeaking()
+                showToast("语音控制：已停止当前任务")
+                return
+            }
+            if ["新对话", "清空对话", "重新对话"].contains(norm) {
+                resetDirectorSession()
+                showToast("语音控制：已开启新对话")
+                return
+            }
+            if ["开启朗读", "打开朗读", "语音播报", "朗读回复"].contains(norm) {
+                if !config.voiceSpeakReply { toggleVoiceSpeakReply() }
+                return
+            }
+            if ["关闭朗读", "静音", "停止朗读", "闭嘴"].contains(norm) {
+                voice.stopSpeaking()
+                if config.voiceSpeakReply { toggleVoiceSpeakReply() }
+                return
+            }
+        }
+
+        // Everything else goes straight into AI Director conversation
+        if streamingDirector {
+            showToast("AI 导演正在回复中，请稍候或说「停止生成」")
+            return
+        }
+        directorOpen = true
+        sendDirectorMessage(rawPrompt: trimmed, displayPrompt: trimmed)
     }
 }

@@ -523,8 +523,28 @@ struct AppConfig: Codable, Equatable {
     var agy: AgyConfig = AgyConfig()
     var klingApi: KlingAPIConfig = KlingAPIConfig()
     var isDarkMode: Bool = true
+    var voiceAutoSend: Bool = true
+    var voiceSpeakReply: Bool = false
     var lastWorkspacePath: String = ""
     var recentWorkspaces: [WorkspaceRecord] = []
+
+    enum CodingKeys: String, CodingKey {
+        case github, agy, klingApi, isDarkMode, voiceAutoSend, voiceSpeakReply, lastWorkspacePath, recentWorkspaces
+    }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        github = try c.decodeIfPresent(GitHubStorageConfig.self, forKey: .github) ?? GitHubStorageConfig()
+        agy = try c.decodeIfPresent(AgyConfig.self, forKey: .agy) ?? AgyConfig()
+        klingApi = try c.decodeIfPresent(KlingAPIConfig.self, forKey: .klingApi) ?? KlingAPIConfig()
+        isDarkMode = try c.decodeIfPresent(Bool.self, forKey: .isDarkMode) ?? true
+        voiceAutoSend = try c.decodeIfPresent(Bool.self, forKey: .voiceAutoSend) ?? true
+        voiceSpeakReply = try c.decodeIfPresent(Bool.self, forKey: .voiceSpeakReply) ?? false
+        lastWorkspacePath = try c.decodeIfPresent(String.self, forKey: .lastWorkspacePath) ?? ""
+        recentWorkspaces = try c.decodeIfPresent([WorkspaceRecord].self, forKey: .recentWorkspaces) ?? []
+    }
 }
 
 struct AgyModelInfo: Identifiable, Hashable, Sendable {

@@ -140,6 +140,28 @@ struct TopBarView: View {
                 // Right Restrained Monochrome Icon Cluster
                 HStack(spacing: 4) {
                     if state.currentProject != nil {
+                        let micActive = state.voice.isListening && state.voice.activeTarget == .directorCommand
+                        Button {
+                            state.toggleVoiceDirectorControl()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: micActive ? "waveform" : "mic")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(micActive ? p.danger : p.ink)
+                                if micActive {
+                                    Text("聆听中")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(p.danger)
+                                }
+                            }
+                            .padding(.horizontal, micActive ? 9 : 7)
+                            .frame(height: 28)
+                            .background(micActive ? p.dangerSoft : p.soft)
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .help(micActive ? "点击结束并发送语音 (⌘⇧V)" : "Apple 语音对话与控制 (⌘⇧V)")
+
                         GlassIconButton(
                             systemImage: "wand.and.stars",
                             palette: p,
@@ -387,9 +409,13 @@ struct AIScriptCreatorSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("创意或原文")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(p.secondary)
+                HStack {
+                    Text("创意或原文")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(p.secondary)
+                    Spacer()
+                    VoiceDictationChip(voice: state.voice, target: .scriptIdea, palette: p, text: $idea)
+                }
                 ZStack(alignment: .topLeading) {
                     if idea.isEmpty {
                         Text("输入故事想法、题材或小说段落…")
