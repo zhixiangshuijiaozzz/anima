@@ -155,7 +155,8 @@ struct TransparentTitlebarConfigurator: NSViewRepresentable {
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
                 window.styleMask.insert(.fullSizeContentView)
-                window.isMovableByWindowBackground = true
+                // Titlebar dragging is handled by WindowTitlebarDragArea; keep false so split handles & graph panning never fight window dragging
+                window.isMovableByWindowBackground = false
                 window.backgroundColor = .clear
                 window.isOpaque = false
                 window.toolbar = nil
