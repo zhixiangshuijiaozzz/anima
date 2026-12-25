@@ -142,13 +142,13 @@ struct AnimaMarkdownView: View {
             let borderColor = isUser ? palette.onSolid.opacity(0.20) : palette.edge
             let headerBg = isUser ? palette.onSolid.opacity(0.14) : palette.soft
             let stripeBg = subtleBg.opacity(0.55)
-            // Compute balanced per-column max width so every column wraps neatly & aligns 100% straight
             let colWidths = computeColumnWidths(headers: headers, rows: rows, colCount: colCount)
+            let totalWidth = colWidths.reduce(0, +)
 
             ScrollView(.horizontal, showsIndicators: true) {
-                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
-                    // Header Row
-                    GridRow {
+                VStack(alignment: .leading, spacing: 0) {
+                    // Header Row (exact fixed column widths = 100% straight alignment, zero infinite height!)
+                    HStack(alignment: .top, spacing: 0) {
                         ForEach(0..<colCount, id: \.self) { cIdx in
                             let text = cIdx < headers.count ? headers[cIdx] : ""
                             let align = cIdx < alignments.count ? alignments[cIdx] : Alignment.leading
@@ -161,26 +161,18 @@ struct AnimaMarkdownView: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 8)
                                 .frame(width: colWidths[cIdx], alignment: Alignment(horizontal: align.horizontal, vertical: .top))
-                                .frame(maxHeight: .infinity, alignment: Alignment(horizontal: align.horizontal, vertical: .top))
-                                .background(headerBg)
-                                .overlay(alignment: .trailing) {
-                                    if cIdx < colCount - 1 {
-                                        Rectangle().fill(borderColor).frame(width: 0.75)
-                                    }
-                                }
                         }
                     }
+                    .frame(width: totalWidth, alignment: .leading)
+                    .background(headerBg)
 
                     // Data Rows
                     ForEach(Array(rows.enumerated()), id: \.offset) { rIdx, row in
-                        GridRow {
-                            Rectangle()
-                                .fill(borderColor)
-                                .frame(height: 0.75)
-                                .gridCellColumns(colCount)
-                        }
+                        Rectangle()
+                            .fill(borderColor)
+                            .frame(width: totalWidth, height: 0.75)
 
-                        GridRow {
+                        HStack(alignment: .top, spacing: 0) {
                             ForEach(0..<colCount, id: \.self) { cIdx in
                                 let val = cIdx < row.count ? row[cIdx] : ""
                                 let align = cIdx < alignments.count ? alignments[cIdx] : Alignment.leading
@@ -194,16 +186,25 @@ struct AnimaMarkdownView: View {
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
                                     .frame(width: colWidths[cIdx], alignment: Alignment(horizontal: align.horizontal, vertical: .top))
-                                    .frame(maxHeight: .infinity, alignment: Alignment(horizontal: align.horizontal, vertical: .top))
-                                    .background(rIdx % 2 == 1 ? stripeBg : Color.clear)
-                                    .overlay(alignment: .trailing) {
-                                        if cIdx < colCount - 1 {
-                                            Rectangle().fill(borderColor).frame(width: 0.75)
-                                        }
-                                    }
                             }
                         }
+                        .frame(width: totalWidth, alignment: .leading)
+                        .background(rIdx % 2 == 1 ? stripeBg : Color.clear)
                     }
+                }
+                .overlay {
+                    // Draw continuous crisp vertical column borders at exact cumulative X offsets
+                    Canvas { ctx, size in
+                        var x: CGFloat = 0
+                        for idx in 0..<max(0, colCount - 1) {
+                            x += colWidths[idx]
+                            var path = Path()
+                            path.move(to: CGPoint(x: x, y: 0))
+                            path.addLine(to: CGPoint(x: x, y: size.height))
+                            ctx.stroke(path, with: .color(borderColor), lineWidth: 0.75)
+                        }
+                    }
+                    .allowsHitTesting(false)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .overlay(

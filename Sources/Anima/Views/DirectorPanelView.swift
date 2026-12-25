@@ -76,10 +76,10 @@ struct DirectorPanelView: View {
             .padding(.top, 8)
             .padding(.bottom, 4)
 
-            // Message Stream
+            // Message Stream (use VStack instead of LazyVStack so dynamic Markdown/tables never miscalculate height or blank out)
             ScrollViewReader { proxy in
-                ScrollView(showsIndicators: false) {
-                    LazyVStack(spacing: 10) {
+                ScrollView(showsIndicators: true) {
+                    VStack(alignment: .leading, spacing: 10) {
                         if let messages = state.currentProject?.directorMessages {
                             ForEach(messages) { msg in
                                 messageBubble(msg: msg, palette: p)
@@ -88,8 +88,13 @@ struct DirectorPanelView: View {
                         }
                         Color.clear.frame(height: 2).id("bottom-anchor")
                     }
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 10)
                     .padding(.vertical, 8)
+                }
+                .onAppear {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+                        proxy.scrollTo("bottom-anchor", anchor: .bottom)
+                    }
                 }
                 .onChange(of: state.currentProject?.directorMessages.count) { _, _ in
                     withAnimation(.easeOut(duration: 0.18)) {

@@ -216,6 +216,14 @@ final class AppState: ObservableObject {
         scheduleSave(snapshot)
     }
 
+    func flushSaveImmediately() {
+        saveWorkItem?.cancel()
+        saveWorkItem = nil
+        if let proj = currentProject {
+            ProjectStore.shared.saveWorkspace(proj)
+        }
+    }
+
     private func scheduleSave(_ project: DramaProject) {
         saveWorkItem?.cancel()
         let item = DispatchWorkItem {
