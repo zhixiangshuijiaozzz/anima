@@ -321,11 +321,7 @@ struct DirectorPanelView: View {
                 }
 
                 if !msg.content.isEmpty {
-                    markdownText(msg.content)
-                        .font(.system(size: 14))
-                        .foregroundStyle(isUser ? p.onSolid : p.body)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    AnimaMarkdownView(content: msg.content, isUser: isUser, palette: p)
                 } else if msg.streaming {
                     Text("生成中…")
                         .font(.system(size: 13))
@@ -402,13 +398,6 @@ struct DirectorPanelView: View {
             )
             if !isUser { Spacer(minLength: 4) }
         }
-    }
-
-    private func markdownText(_ source: String) -> Text {
-        if let attr = try? AttributedString(markdown: source, options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            return Text(attr)
-        }
-        return Text(source)
     }
 
     private func submitPrompt() {
