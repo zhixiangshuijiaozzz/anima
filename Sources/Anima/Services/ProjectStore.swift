@@ -1,0 +1,249 @@
+import Foundation
+
+/// Folder-based Workspace Store:
+/// Every project lives transparently inside the user's chosen directory:
+///   <workspace>/
+///   ├── anima.json                (Project metadata, visual style, assets & episodes index)
+///   ├── 01_剧本/                  (ep01_script.md, ep01_storyboard.json)
+///   ├── 02_角色三视图/            (Character turnaround sheets & portrait references)
+///   ├── 03_场景与道具/            (Scene concepts & key prop sheets)
+///   ├── 04_分镜首图/              (Shot keyframes)
+///   ├── 05_视频片段/              (Shot drafts & HD clips)
+///   ├── 06_音频与配乐/            (Voiceovers, BGM & SFX)
+///   ├── 07_成片导出/              (Final composed MP4 & SRT)
+///   └── .anima/                   (uploads.json, director_chat.json)
+final class ProjectStore {
+    static let shared = ProjectStore()
+
+    static let standardSubfolders: [String] = [
+        "01_剧本",
+        "02_角色三视图",
+        "03_场景与道具",
+        "04_分镜首图",
+        "05_视频片段",
+        "06_音频与配乐",
+        "07_成片导出",
+        ".anima"
+    ]
+
+    let appConfigDir: URL
+    let configFile: URL
+
+    private let encoder: JSONEncoder = {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return enc
+    }()
+
+    private let decoder = JSONDecoder()
+
+    private init() {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+        self.appConfigDir = appSupport.appendingPathComponent("Anima", isDirectory: true)
+        self.configFile = appConfigDir.appendingPathComponent("config.json")
+        try? FileManager.default.createDirectory(at: appConfigDir, withIntermediateDirectories: true)
+    }
+
+    func loadConfig() -> AppConfig {
+        try? FileManager.default.createDirectory(at: appConfigDir, withIntermediateDirectories: true)
+        guard let data = try? Data(contentsOf: configFile),
+              let cfg = try? decoder.decode(AppConfig.self, from: data) else {
+            let def = AppConfig()
+            saveConfig(def)
+            return def
+        }
+        return cfg
+    }
+
+    func saveConfig(_ config: AppConfig) {
+        try? FileManager.default.createDirectory(at: appConfigDir, withIntermediateDirectories: true)
+        if let data = try? encoder.encode(config) {
+            try? data.write(to: configFile, options: .atomic)
+        }
+    }
+
+    /// Ensures the standard folder layout exists inside the selected workspace directory.
+    func ensureWorkspaceLayout(at root: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        for sub in Self.standardSubfolders {
+            try fm.createDirectory(at: root.appendingPathComponent(sub, isDirectory: true), withIntermediateDirectories: true)
+        }
+        let readmeURL = root.appendingPathComponent("README.md")
+        if !fm.fileExists(atPath: readmeURL.path) {
+            let doc = """
+# \(root.lastPathComponent) · Anima 漫剧工作区
+
+本文件夹由 **Anima** 管理，所有剧本、三视图、分镜和视频均透明保存在以下目录中（AGY CLI 也会直接在此目录下读写）：
+
+- `anima.json`：项目总配置（剧名、画幅、全局画风锁、资产与集数索引）
+- `01_剧本/`：每集剧本 Markdown（`ep01_script.md`）与结构化分镜表（`ep01_storyboard.json`）
+- `02_角色三视图/`：主角/配角的正侧背三视图、定妆照与服装参考
+- `03_场景与道具/`：场景概念图、光影氛围参考与关键道具设定
+- `04_分镜首图/`：按集/镜号归档的分镜关键帧首图
+- `05_视频片段/`：可灵生成的样片与 1080P 动态分镜片段
+- `06_音频与配乐/`：配音、旁白、BGM 与音效素材
+- `07_成片导出/`：FFmpeg 合成导出的完整 MP4 与 `.srt` 字幕
+"""
+            try? doc.write(to: readmeURL, atomically: true, encoding: .utf8)
+        }
+    }
+
+    /// Opens an existing workspace folder or initializes a clean empty workspace (NO fake sample data!).
+    func openOrInitializeWorkspace(at root: URL) throws -> DramaProject {
+        try ensureWorkspaceLayout(at: root)
+        let manifestURL = root.appendingPathComponent("anima.json")
+        let fm = FileManager.default
+
+        if fm.fileExists(atPath: manifestURL.path),
+           let data = try? Data(contentsOf: manifestURL),
+           var proj = try? decoder.decode(DramaProject.self, from: data) {
+            proj.workspacePath = root.path
+            // Sync any external edits made to 01_剧本/epXX_script.md by AI or user
+            proj = syncExternalEpisodeFiles(proj, root: root)
+            // Load auxiliary .anima metadata
+            let dotDir = root.appendingPathComponent(".anima", isDirectory: true)
+            if let uData = try? Data(contentsOf: dotDir.appendingPathComponent("uploads.json")),
+               let uploads = try? decoder.decode([UploadRecord].self, from: uData) {
+                proj.uploads = uploads
+            }
+            if let cData = try? Data(contentsOf: dotDir.appendingPathComponent("director_chat.json")),
+               var msgs = try? decoder.decode([DirectorMessage].self, from: cData) {
+                for i in msgs.indices { msgs[i].streaming = false }
+                proj.directorMessages = msgs
+            }
+            return proj
+        }
+
+        // Brand-new clean workspace: zero fake characters, zero fake scripts, zero fake shots
+        let now = Date().timeIntervalSince1970
+        let folderName = root.lastPathComponent
+        let clean = DramaProject(
+            id: "ws-\(UUID().uuidString.prefix(8).lowercased())",
+            workspacePath: root.path,
+            title: folderName,
+            logline: "",
+            visualStyle: "",
+            aspectRatio: "16:9",
+            createdAt: now,
+            updatedAt: now,
+            assets: [],
+            episodes: [
+                EpisodeItem(
+                    id: "ep-01",
+                    index: 1,
+                    title: "第 1 集",
+                    script: "",
+                    shots: []
+                )
+            ],
+            uploads: [],
+            exports: [],
+            directorConversationId: "",
+            directorMessages: [
+                DirectorMessage(
+                    id: "init-\(Int(now))",
+                    role: "assistant",
+                    content: "已连接工作文件夹 `\(folderName)`。你可以点「AI 写剧本」生成设定与分镜，或直接在这里下达指令。",
+                    thinking: "",
+                    statusText: "",
+                    media: [],
+                    attachments: [],
+                    streaming: false,
+                    error: nil,
+                    createdAt: now
+                )
+            ]
+        )
+        saveWorkspace(clean)
+        return clean
+    }
+
+    func saveWorkspace(_ project: DramaProject) {
+        guard !project.workspacePath.isEmpty else { return }
+        let root = URL(fileURLWithPath: project.workspacePath, isDirectory: true)
+        try? ensureWorkspaceLayout(at: root)
+
+        var copy = project
+        copy.updatedAt = Date().timeIntervalSince1970
+
+        // 1. Save main anima.json (without bloating chat logs into main manifest)
+        var manifestCopy = copy
+        manifestCopy.directorMessages = []
+        manifestCopy.uploads = []
+        if let data = try? encoder.encode(manifestCopy) {
+            try? data.write(to: root.appendingPathComponent("anima.json"), options: .atomic)
+        }
+
+        // 2. Write readable per-episode Markdown scripts & JSON storyboards in 01_剧本/
+        let scriptDir = root.appendingPathComponent("01_剧本", isDirectory: true)
+        for ep in copy.episodes {
+            let prefix = String(format: "ep%02d", ep.index)
+            let mdURL = scriptDir.appendingPathComponent("\(prefix)_script.md")
+            let mdBody = "# \(ep.title)\n\n\(ep.script)"
+            try? mdBody.write(to: mdURL, atomically: true, encoding: .utf8)
+
+            let sbURL = scriptDir.appendingPathComponent("\(prefix)_storyboard.json")
+            if let sbData = try? encoder.encode(ep.shots) {
+                try? sbData.write(to: sbURL, options: .atomic)
+            }
+        }
+
+        // 3. Save .anima/ auxiliary metadata
+        let dotDir = root.appendingPathComponent(".anima", isDirectory: true)
+        if let uData = try? encoder.encode(copy.uploads) {
+            try? uData.write(to: dotDir.appendingPathComponent("uploads.json"), options: .atomic)
+        }
+        if let cData = try? encoder.encode(copy.directorMessages) {
+            try? cData.write(to: dotDir.appendingPathComponent("director_chat.json"), options: .atomic)
+        }
+    }
+
+    /// Copies a user-picked local image into the appropriate workspace subfolder so all media stays organized inside the workspace.
+    func copyAssetIntoWorkspace(sourceURL: URL, workspacePath: String, subfolder: String, preferredName: String? = nil) -> String? {
+        guard !workspacePath.isEmpty else { return nil }
+        let dir = URL(fileURLWithPath: workspacePath, isDirectory: true).appendingPathComponent(subfolder, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let ext = sourceURL.pathExtension.isEmpty ? "png" : sourceURL.pathExtension
+        let base = (preferredName ?? sourceURL.deletingPathExtension().lastPathComponent)
+            .replacingOccurrences(of: #"[^\p{Han}a-zA-Z0-9_-]"#, with: "_", options: .regularExpression)
+        let fileName = "\(base)_\(Int(Date().timeIntervalSince1970)).\(ext)"
+        let dest = dir.appendingPathComponent(fileName)
+        if sourceURL.path == dest.path { return "\(subfolder)/\(fileName)" }
+        do {
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.copyItem(at: sourceURL, to: dest)
+            return "\(subfolder)/\(fileName)"
+        } catch {
+            return nil
+        }
+    }
+
+    private func syncExternalEpisodeFiles(_ proj: DramaProject, root: URL) -> DramaProject {
+        var next = proj
+        let scriptDir = root.appendingPathComponent("01_剧本", isDirectory: true)
+        for idx in next.episodes.indices {
+            let prefix = String(format: "ep%02d", next.episodes[idx].index)
+            let mdURL = scriptDir.appendingPathComponent("\(prefix)_script.md")
+            if let raw = try? String(contentsOf: mdURL, encoding: .utf8) {
+                let lines = raw.components(separatedBy: .newlines)
+                if let first = lines.first, first.hasPrefix("# ") {
+                    let body = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .newlines)
+                    if !body.isEmpty { next.episodes[idx].script = body }
+                } else if !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    next.episodes[idx].script = raw
+                }
+            }
+            let sbURL = scriptDir.appendingPathComponent("\(prefix)_storyboard.json")
+            if let sbData = try? Data(contentsOf: sbURL),
+               let shots = try? decoder.decode([ShotItem].self, from: sbData),
+               !shots.isEmpty {
+                next.episodes[idx].shots = shots
+            }
+        }
+        return next
+    }
+}
