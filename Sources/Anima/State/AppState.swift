@@ -33,9 +33,11 @@ final class AppState: ObservableObject {
     @Published var toastMessage: String? = nil
 
     @Published var pendingDirectorAttachment: AttachedImage? = nil
+    @Published var directorDraftText: String = ""
 
     let voice = VoiceControlService()
     private var voiceCancellable: AnyCancellable? = nil
+    private var draftPrefixBeforeVoice: String = ""
 
     private var activeChatRequestId: String? = nil
     private var activeBreakdownRequestId: String? = nil
@@ -1294,18 +1296,58 @@ final class AppState: ObservableObject {
         showToast(next.voiceSpeakReply ? "已开启 AI 语音播报回复" : "已静音 AI 回复播报")
     }
 
-    /// Global voice control & AI director dialogue toggle (⌘⇧V or topbar/composer mic)
+    /// Global voice control & AI director dictation toggle (⌘⇧V or topbar/composer mic).
+    /// NEVER auto-sends while speaking; live text streams into directorDraftText until the user explicitly clicks Send.
     func toggleVoiceDirectorControl() {
         guard currentProject != nil else {
             showToast("请先打开一个漫剧工作文件夹")
             return
         }
-        voice.toggleListening(
+        if voice.isListening && voice.activeTarget == .directorCommand {
+            // Stop mic and keep the transcribed text in the composer so the user can review or click Send
+            voice.stopListeningKeepText()
+            return
+        }
+        directorOpen = true
+        draftPrefixBeforeVoice = directorDraftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        voice.startListening(
             target: .directorCommand,
-            autoSubmit: config.voiceAutoSend
-        ) { [weak self] finalText, _ in
-            Task { @MainActor [weak self] in
-                self?.handleSpokenDirectorInput(finalText)
+            onPartial: { [weak self] liveText, _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.directorDraftText = self.draftPrefixBeforeVoice.isEmpty
+                        ? liveText
+                        : "\(self.draftPrefixBeforeVoice)\n\(liveText)"
+                }
+            },
+            onCommit: { [weak self] finalText, _ in
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    let merged = self.draftPrefixBeforeVoice.isEmpty
+                        ? finalText
+                        : "\(self.draftPrefixBeforeVoice)\n\(finalText)"
+                    self.directorDraftText = ""
+                    self.draftPrefixBeforeVoice = ""
+                    self.handleSpokenDirectorInput(merged)
+                }
+            }
+        )
+    }
+
+    func cancelVoiceDirectorAndRestoreDraft() {
+        voice.cancelListening()
+        directorDraftText = draftPrefixBeforeVoice
+        draftPrefixBeforeVoice = ""
+    }
+
+    func commitVoiceAndSendNow() {
+        if voice.isListening && voice.activeTarget == .directorCommand {
+            let current = directorDraftText.trimmingCharacters(in: .whitespacesAndNewlines)
+            voice.cancelListening()
+            draftPrefixBeforeVoice = ""
+            directorDraftText = ""
+            if !current.isEmpty {
+                handleSpokenDirectorInput(current)
             }
         }
     }

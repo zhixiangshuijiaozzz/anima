@@ -12,6 +12,8 @@ enum VoiceListenTarget: Equatable {
 
 /// Native macOS Apple Speech Recognition (SFSpeechRecognizer + AVAudioEngine)
 /// and Speech Synthesis (AVSpeechSynthesizer) service.
+/// Designed to NEVER interrupt or auto-send while the user is thinking/pausing;
+/// text streams live into the input box until the user explicitly clicks Send or Stop.
 @MainActor
 final class VoiceControlService: NSObject, ObservableObject {
     @Published var isListening: Bool = false
@@ -27,11 +29,13 @@ final class VoiceControlService: NSObject, ObservableObject {
     private var audioEngine: AVAudioEngine?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
-    private var silenceTimer: Timer?
-    private var onFinalResult: ((String, VoiceListenTarget) -> Void)?
-    private var onPartialResult: ((String, VoiceListenTarget) -> Void)?
-    private var autoSubmitOnSilence: Bool = true
-    private var hasDeliveredCurrentSession: Bool = false
+
+    /// Accumulated confirmed segments if Apple Speech splits a long pause into multiple utterances
+    private var accumulatedText: String = ""
+    private var currentSegmentText: String = ""
+    private var onLiveTextUpdate: ((String, VoiceListenTarget) -> Void)?
+    private var onCommitSend: ((String, VoiceListenTarget) -> Void)?
+    private var isRestartingSegment: Bool = false
 
     private let synthesizer = AVSpeechSynthesizer()
 
@@ -41,55 +45,42 @@ final class VoiceControlService: NSObject, ObservableObject {
         self.synthesizer.delegate = self
     }
 
-    // MARK: - Listening Lifecycle
-
-    func toggleListening(
-        target: VoiceListenTarget,
-        autoSubmit: Bool = true,
-        onPartial: ((String, VoiceListenTarget) -> Void)? = nil,
-        onFinal: @escaping (String, VoiceListenTarget) -> Void
-    ) {
-        if isListening {
-            if activeTarget == target {
-                stopListening(commit: true)
-            } else {
-                stopListening(commit: false)
-                startListening(target: target, autoSubmit: autoSubmit, onPartial: onPartial, onFinal: onFinal)
-            }
-        } else {
-            startListening(target: target, autoSubmit: autoSubmit, onPartial: onPartial, onFinal: onFinal)
-        }
+    var fullTranscript: String {
+        let a = accumulatedText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = currentSegmentText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty { return b }
+        if b.isEmpty { return a }
+        return "\(a)\(b)"
     }
+
+    // MARK: - Listening Lifecycle
 
     func startListening(
         target: VoiceListenTarget,
-        autoSubmit: Bool = true,
         onPartial: ((String, VoiceListenTarget) -> Void)? = nil,
-        onFinal: @escaping (String, VoiceListenTarget) -> Void
+        onCommit: ((String, VoiceListenTarget) -> Void)? = nil
     ) {
         stopSpeaking()
         errorMessage = nil
         permissionDenied = false
-        autoSubmitOnSilence = autoSubmit
-        onPartialResult = onPartial
-        onFinalResult = onFinal
-        hasDeliveredCurrentSession = false
+        accumulatedText = ""
+        currentSegmentText = ""
+        liveTranscript = ""
+        onLiveTextUpdate = onPartial
+        onCommitSend = onCommit
 
         Task {
             let granted = await requestPermissions()
             guard granted else { return }
-            self.beginRecognitionSession(target: target)
+            self.beginRecognitionSession(target: target, isResume: false)
         }
     }
 
-    func stopListening(commit: Bool) {
-        silenceTimer?.invalidate()
-        silenceTimer = nil
-
-        let capturedText = liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+    /// Stops microphone and keeps transcript in the input field (does NOT auto-send)
+    func stopListeningKeepText() {
         let capturedTarget = activeTarget
-        let callback = onFinalResult
-
+        let text = fullTranscript
+        isRestartingSegment = false
         teardownAudioAndTask()
 
         isListening = false
@@ -97,17 +88,46 @@ final class VoiceControlService: NSObject, ObservableObject {
         audioLevel = 0
         statusText = ""
 
-        if commit, !hasDeliveredCurrentSession, !capturedText.isEmpty, let capturedTarget {
-            hasDeliveredCurrentSession = true
-            liveTranscript = ""
-            callback?(capturedText, capturedTarget)
-        } else {
-            liveTranscript = ""
+        if let capturedTarget, !text.isEmpty {
+            onLiveTextUpdate?(text, capturedTarget)
+        }
+        accumulatedText = ""
+        currentSegmentText = ""
+        liveTranscript = ""
+    }
+
+    /// Stops microphone and explicitly commits/sends (ONLY called when user clicks Send)
+    func stopAndCommit() {
+        let capturedTarget = activeTarget
+        let text = fullTranscript
+        let commitCb = onCommitSend
+        isRestartingSegment = false
+        teardownAudioAndTask()
+
+        isListening = false
+        activeTarget = nil
+        audioLevel = 0
+        statusText = ""
+        accumulatedText = ""
+        currentSegmentText = ""
+        liveTranscript = ""
+
+        if let capturedTarget, !text.isEmpty {
+            commitCb?(text, capturedTarget)
         }
     }
 
+    /// Cancels current listening session and clears current spoken transcript
     func cancelListening() {
-        stopListening(commit: false)
+        isRestartingSegment = false
+        teardownAudioAndTask()
+        isListening = false
+        activeTarget = nil
+        audioLevel = 0
+        statusText = ""
+        accumulatedText = ""
+        currentSegmentText = ""
+        liveTranscript = ""
     }
 
     func openSystemPrivacySettings() {
@@ -119,7 +139,6 @@ final class VoiceControlService: NSObject, ObservableObject {
     // MARK: - Permissions
 
     private func requestPermissions() async -> Bool {
-        // 1. Speech Recognition authorization
         let speechStatus: SFSpeechRecognizerAuthorizationStatus = await withCheckedContinuation { cont in
             let current = SFSpeechRecognizer.authorizationStatus()
             if current == .notDetermined {
@@ -137,7 +156,6 @@ final class VoiceControlService: NSObject, ObservableObject {
             return false
         }
 
-        // 2. Microphone authorization
         let micGranted: Bool = await withCheckedContinuation { cont in
             switch AVCaptureDevice.authorizationStatus(for: .audio) {
             case .authorized:
@@ -160,17 +178,21 @@ final class VoiceControlService: NSObject, ObservableObject {
         return true
     }
 
-    // MARK: - Recognition Engine
+    // MARK: - Recognition Engine (Continuous without auto-interrupt)
 
-    private func beginRecognitionSession(target: VoiceListenTarget) {
+    private func beginRecognitionSession(target: VoiceListenTarget, isResume: Bool) {
         teardownAudioAndTask()
 
         guard let recognizer = speechRecognizer ?? SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")) ?? SFSpeechRecognizer() else {
             errorMessage = "当前系统不支持中文语音识别。"
+            isListening = false
+            activeTarget = nil
             return
         }
         guard recognizer.isAvailable else {
             errorMessage = "Apple 语音识别暂时不可用，请检查系统听写或网络状态。"
+            isListening = false
+            activeTarget = nil
             return
         }
 
@@ -180,13 +202,14 @@ final class VoiceControlService: NSObject, ObservableObject {
         if #available(macOS 13.0, *) {
             request.addsPunctuation = true
         }
-        // Let Apple Speech choose the best available engine (on-device when downloaded, Apple server fallback for domain nouns)
         request.requiresOnDeviceRecognition = false
 
         let inputNode = engine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
         guard recordingFormat.channelCount > 0, recordingFormat.sampleRate > 0 else {
             errorMessage = "未检测到可用的麦克风输入设备。"
+            isListening = false
+            activeTarget = nil
             return
         }
 
@@ -207,62 +230,72 @@ final class VoiceControlService: NSObject, ObservableObject {
         } catch {
             inputNode.removeTap(onBus: 0)
             errorMessage = "无法启动麦克风：\(error.localizedDescription)"
+            isListening = false
+            activeTarget = nil
             return
         }
 
         self.audioEngine = engine
         self.recognitionRequest = request
         self.activeTarget = target
-        self.liveTranscript = ""
         self.isListening = true
+        self.isRestartingSegment = false
+        if !isResume {
+            self.currentSegmentText = ""
+            self.liveTranscript = fullTranscript
+        }
         self.statusText = target == .directorCommand
-            ? (autoSubmitOnSilence ? "聆听中… 说完停顿自动发送" : "聆听中… 点击完成发送")
+            ? "聆听中… 说完请点「发送」"
             : "口述中… 实时填入输入框"
 
         self.recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.isListening, !self.isRestartingSegment else { return }
+
                 if let result {
-                    let text = result.bestTranscription.formattedString
-                    if !text.isEmpty {
-                        self.liveTranscript = text
+                    let seg = result.bestTranscription.formattedString
+                    if !seg.isEmpty {
+                        self.currentSegmentText = seg
+                        let combined = self.fullTranscript
+                        self.liveTranscript = combined
                         if let t = self.activeTarget {
-                            self.onPartialResult?(text, t)
-                        }
-                        if self.autoSubmitOnSilence && self.activeTarget == .directorCommand {
-                            self.resetSilenceTimer()
+                            self.onLiveTextUpdate?(combined, t)
                         }
                     }
-                    if result.isFinal {
-                        self.stopListening(commit: true)
+
+                    // If Apple Speech auto-finalizes after a long pause, lock current text and seamlessly keep listening!
+                    // NEVER auto-send without user clicking Send.
+                    if result.isFinal, let t = self.activeTarget {
+                        self.accumulatedText = self.fullTranscript
+                        self.currentSegmentText = ""
+                        self.isRestartingSegment = true
+                        Task { @MainActor [weak self] in
+                            try? await Task.sleep(nanoseconds: 120_000_000)
+                            guard let self, self.isListening, self.activeTarget == t else { return }
+                            self.beginRecognitionSession(target: t, isResume: true)
+                        }
                         return
                     }
                 }
 
                 if let error {
-                    // Ignore cancellation noise when user manually stops
-                    if self.isListening {
-                        let nsErr = error as NSError
-                        // Code 1110 = no speech detected; 216/203 = cancelled
-                        if nsErr.code == 1110 {
-                            self.stopListening(commit: !self.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        } else if nsErr.code != 216 && nsErr.code != 203 {
-                            self.errorMessage = "语音识别中断：\(error.localizedDescription)"
-                            self.stopListening(commit: !self.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    let nsErr = error as NSError
+                    // Ignore manual cancellation (216/203) or Apple silence timeout (1110): seamlessly keep listening!
+                    if nsErr.code == 1110, let t = self.activeTarget {
+                        self.accumulatedText = self.fullTranscript
+                        self.currentSegmentText = ""
+                        self.isRestartingSegment = true
+                        Task { @MainActor [weak self] in
+                            try? await Task.sleep(nanoseconds: 180_000_000)
+                            guard let self, self.isListening, self.activeTarget == t else { return }
+                            self.beginRecognitionSession(target: t, isResume: true)
                         }
+                        return
                     }
-                }
-            }
-        }
-    }
-
-    private func resetSilenceTimer() {
-        silenceTimer?.invalidate()
-        silenceTimer = Timer.scheduledTimer(withTimeInterval: 1.75, repeats: false) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isListening else { return }
-                if !self.liveTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    self.stopListening(commit: true)
+                    if nsErr.code != 216 && nsErr.code != 203 {
+                        self.errorMessage = "语音识别中断：\(error.localizedDescription)"
+                        self.stopListeningKeepText()
+                    }
                 }
             }
         }
@@ -292,7 +325,6 @@ final class VoiceControlService: NSObject, ObservableObject {
             sum += sample * sample
         }
         let rms = sqrt(sum / Float(frameLength))
-        // Scale typical voice RMS (0.01 - 0.18) to 0...1
         return CGFloat(min(1.0, max(0.0, rms * 6.5)))
     }
 
@@ -318,7 +350,6 @@ final class VoiceControlService: NSObject, ObservableObject {
 
     private func cleanMarkdownForSpeech(_ raw: String) -> String {
         var s = raw
-        // Strip code blocks and URLs so TTS stays natural
         s = s.replacingOccurrences(of: "```[\\s\\S]*?```", with: "（代码略）", options: .regularExpression)
         s = s.replacingOccurrences(of: "https?://\\S+", with: "", options: .regularExpression)
         s = s.replacingOccurrences(of: "[#*`>_~|\\[\\]]", with: "", options: .regularExpression)

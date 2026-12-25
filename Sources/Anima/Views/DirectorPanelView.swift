@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 
 struct DirectorPanelView: View {
     @ObservedObject var state: AppState
-    @State private var inputText: String = ""
     @State private var attachments: [AttachedImage] = []
     @State private var expandedThinkingIds: Set<String> = []
     @State private var reuploadingUrl: String? = nil
@@ -163,15 +162,15 @@ struct DirectorPanelView: View {
 
                 VStack(spacing: 6) {
                     ZStack(alignment: .topLeading) {
-                        if inputText.isEmpty {
-                            Text("输入指令，或拖入 / 粘贴参考图…")
+                        if state.directorDraftText.isEmpty {
+                            Text("输入指令，点击「语音」口述，或拖入参考图…")
                                 .font(.system(size: 13.5))
                                 .foregroundStyle(p.muted)
                                 .padding(.top, 5)
                                 .padding(.leading, 5)
                                 .allowsHitTesting(false)
                         }
-                        TextEditor(text: $inputText)
+                        TextEditor(text: $state.directorDraftText)
                             .font(.system(size: 14))
                             .foregroundStyle(p.ink)
                             .scrollContentBackground(.hidden)
@@ -196,7 +195,7 @@ struct DirectorPanelView: View {
                                 Image(systemName: micListening ? "waveform" : "mic.fill")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundStyle(micListening ? p.danger : p.secondary)
-                                Text(micListening ? "停止发送" : "语音对话")
+                                Text(micListening ? "停麦" : "语音")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(micListening ? p.danger : p.secondary)
                             }
@@ -206,7 +205,7 @@ struct DirectorPanelView: View {
                             .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .help("调用 Apple 语音直接对话或下达控制指令 (⌘⇧V)")
+                        .help(micListening ? "停止收音，文字保留在输入框等你点发送" : "开始 Apple 语音口述，实时填入输入框，手动点发送 (⌘⇧V)")
 
                         Spacer()
 
@@ -223,7 +222,7 @@ struct DirectorPanelView: View {
                             }
                             .buttonStyle(.plain)
                         } else {
-                            let canSend = (!inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                            let canSend = (!state.directorDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                                            !attachments.filter { !$0.uploading && !$0.remoteUrl.isEmpty }.isEmpty) &&
                                           !attachments.contains(where: \.uploading)
                             Button {
@@ -413,19 +412,28 @@ struct DirectorPanelView: View {
     }
 
     private func submitPrompt() {
-        let trimmed = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if state.voice.isListening && state.voice.activeTarget == .directorCommand {
+            state.voice.stopListeningKeepText()
+        }
+        let trimmed = state.directorDraftText.trimmingCharacters(in: .whitespacesAndNewlines)
         let ready = attachments.filter { !$0.uploading && !$0.remoteUrl.isEmpty }
         guard (!trimmed.isEmpty || !ready.isEmpty), !state.streamingDirector else { return }
 
-        let suffix = GitHubUploadService.shared.formatAttachmentsMarkdown(ready)
-        let full = "\(trimmed.isEmpty ? "请结合参考图协助处理。" : trimmed)\(suffix)"
-        state.sendDirectorMessage(
-            rawPrompt: full,
-            displayPrompt: trimmed.isEmpty ? "（参考图）" : trimmed,
-            attachments: ready
-        )
-        inputText = ""
+        state.directorDraftText = ""
         attachments = []
+
+        if ready.isEmpty {
+            // Support explicit short UI control commands as well as normal AI director chat
+            state.handleSpokenDirectorInput(trimmed)
+        } else {
+            let suffix = GitHubUploadService.shared.formatAttachmentsMarkdown(ready)
+            let full = "\(trimmed.isEmpty ? "请结合参考图协助处理。" : trimmed)\(suffix)"
+            state.sendDirectorMessage(
+                rawPrompt: full,
+                displayPrompt: trimmed.isEmpty ? "（参考图）" : trimmed,
+                attachments: ready
+            )
+        }
     }
 
     private func uploadLocalFiles(_ urls: [URL]) {

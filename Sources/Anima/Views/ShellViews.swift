@@ -160,7 +160,7 @@ struct TopBarView: View {
                             .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .help(micActive ? "点击结束并发送语音 (⌘⇧V)" : "Apple 语音对话与控制 (⌘⇧V)")
+                        .help(micActive ? "停止收音，文字保留在输入框等你点发送 (⌘⇧V)" : "开启 Apple 语音口述，实时填入输入框，手动点发送 (⌘⇧V)")
 
                         GlassIconButton(
                             systemImage: "wand.and.stars",

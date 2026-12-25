@@ -23,6 +23,7 @@ struct VoiceWaveformBars: View {
 }
 
 /// Floating bottom HUD pill shown only while listening for director voice control or displaying a voice permission error.
+/// NEVER auto-sends: user always clicks Send (↑) or Stop Mic to keep text in the input box.
 struct VoiceFloatingHUD: View {
     @ObservedObject var state: AppState
     @ObservedObject var voice: VoiceControlService
@@ -31,6 +32,7 @@ struct VoiceFloatingHUD: View {
         let p = state.palette
         let showListening = voice.isListening && voice.activeTarget == .directorCommand
         let showError = !voice.isListening && voice.errorMessage != nil
+        let displayText = state.directorDraftText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if showListening || showError {
             HStack(spacing: 12) {
@@ -43,16 +45,16 @@ struct VoiceFloatingHUD: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(voice.liveTranscript.isEmpty ? "正在聆听… 直接说指令或和 AI 导演对话" : voice.liveTranscript)
+                        Text(displayText.isEmpty ? "正在聆听… 放心慢慢说，说完点右侧「发送」" : displayText)
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(voice.liveTranscript.isEmpty ? p.secondary : p.ink)
+                            .foregroundStyle(displayText.isEmpty ? p.secondary : p.ink)
                             .lineLimit(2)
 
                         HStack(spacing: 8) {
-                            Text(state.config.voiceAutoSend ? "Apple 语音 · 停顿自动发送" : "Apple 语音 · 点击发送")
+                            Text("Apple 语音 · 实时写入输入框，不会自动打断")
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(p.muted)
-                            Text("⌘⇧V")
+                            Text("⌘⇧V 停麦")
                                 .font(.system(size: 11, weight: .medium))
                                 .foregroundStyle(p.muted)
                                 .padding(.horizontal, 5)
@@ -61,17 +63,16 @@ struct VoiceFloatingHUD: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 4))
                         }
                     }
-                    .frame(minWidth: 220, maxWidth: 420, alignment: .leading)
+                    .frame(minWidth: 240, maxWidth: 440, alignment: .leading)
 
                     GlassIconButton(
-                        systemImage: state.config.voiceAutoSend ? "bolt.fill" : "bolt.slash",
+                        systemImage: "mic.slash",
                         palette: p,
-                        active: state.config.voiceAutoSend,
                         size: 28,
                         iconSize: 12,
-                        helpText: state.config.voiceAutoSend ? "停顿自动发送（点击切换手动）" : "手动点击发送（点击切换停顿自动发）"
+                        helpText: "停止收音（文字保留在输入框，稍后手动点发送）"
                     ) {
-                        state.toggleVoiceAutoSend()
+                        voice.stopListeningKeepText()
                     }
 
                     GlassIconButton(
@@ -79,23 +80,29 @@ struct VoiceFloatingHUD: View {
                         palette: p,
                         size: 28,
                         iconSize: 11.5,
-                        helpText: "取消本次语音"
+                        helpText: "取消并清空本次口述"
                     ) {
-                        voice.cancelListening()
+                        state.cancelVoiceDirectorAndRestoreDraft()
                     }
 
                     Button {
-                        voice.stopListening(commit: true)
+                        state.commitVoiceAndSendNow()
                     } label: {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 13.5, weight: .bold))
-                            .foregroundStyle(p.onSolid)
-                            .frame(width: 30, height: 30)
-                            .background(p.solid)
-                            .clipShape(Circle())
+                        HStack(spacing: 4) {
+                            Text("发送")
+                                .font(.system(size: 12.5, weight: .semibold))
+                            Image(systemName: "arrow.up")
+                                .font(.system(size: 11.5, weight: .bold))
+                        }
+                        .foregroundStyle(displayText.isEmpty ? p.muted : p.onSolid)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(displayText.isEmpty ? p.soft : p.solid)
+                        .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help("立即发送")
+                    .disabled(displayText.isEmpty)
+                    .help("停止收音并发送")
                 } else if let err = voice.errorMessage {
                     Image(systemName: "mic.slash")
                         .font(.system(size: 14, weight: .medium))
@@ -161,18 +168,15 @@ struct VoiceDictationChip: View {
     var body: some View {
         Button {
             if isActive {
-                voice.stopListening(commit: true)
+                voice.stopListeningKeepText()
             } else {
                 baseTextBeforeDictation = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 voice.startListening(
                     target: target,
-                    autoSubmit: false,
                     onPartial: { partial, _ in
                         text = baseTextBeforeDictation.isEmpty ? partial : "\(baseTextBeforeDictation)\n\(partial)"
                     },
-                    onFinal: { finalText, _ in
-                        text = baseTextBeforeDictation.isEmpty ? finalText : "\(baseTextBeforeDictation)\n\(finalText)"
-                    }
+                    onCommit: nil
                 )
             }
         } label: {
@@ -180,7 +184,7 @@ struct VoiceDictationChip: View {
                 if isActive {
                     VoiceWaveformBars(level: voice.audioLevel, color: palette.danger, active: true)
                         .scaleEffect(0.78)
-                    Text("完成口述")
+                    Text("停止收音")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(palette.danger)
                 } else {
@@ -198,10 +202,10 @@ struct VoiceDictationChip: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(isActive ? "点击结束语音口述" : "使用 Apple 原生语音直接口述填入，无需打字")
+        .help(isActive ? "点击停止语音口述（保留全部已说内容）" : "使用 Apple 原生语音直接口述填入，不会自动提交")
         .onDisappear {
             if isActive {
-                voice.cancelListening()
+                voice.stopListeningKeepText()
             }
         }
     }
