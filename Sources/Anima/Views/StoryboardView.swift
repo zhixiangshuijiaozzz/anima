@@ -7,6 +7,7 @@ struct StoryboardView: View {
     @AppStorage("anima.styleBoxWidth") private var styleBoxWidth: Double = 240
     @State private var shotCount: Int = 6
     @State private var scriptExpanded: Bool = true
+    @State private var scriptPreviewMode: Bool = false
     @State private var uploadingShotId: String? = nil
     @State private var uploadError: String? = nil
 
@@ -147,28 +148,81 @@ struct StoryboardView: View {
                         VStack(spacing: 0) {
                             HStack(alignment: .top, spacing: 0) {
                                 VStack(alignment: .leading, spacing: 4) {
-                                    Text("剧本")
-                                        .font(.system(size: 12.5, weight: .semibold))
-                                        .foregroundStyle(p.muted)
-                                        .padding(.leading, 2)
-                                    TextEditor(
-                                        text: Binding(
-                                            get: { state.currentEpisode?.script ?? "" },
-                                            set: { val in
-                                                state.mutateCurrentProject { p in
-                                                    if epIdx < p.episodes.count { p.episodes[epIdx].script = val }
+                                    HStack(spacing: 6) {
+                                        Text("本集剧情 / 剧本")
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                            .foregroundStyle(p.muted)
+                                            .padding(.leading, 2)
+                                        Spacer()
+                                        if ep.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                            Button {
+                                                state.showAIScriptSheet = true
+                                            } label: {
+                                                HStack(spacing: 3) {
+                                                    Image(systemName: "sparkles").font(.system(size: 10))
+                                                    Text("AI 生成本集剧情").font(.system(size: 11.5, weight: .medium))
                                                 }
+                                                .foregroundStyle(p.ink)
+                                                .padding(.horizontal, 7)
+                                                .padding(.vertical, 2)
+                                                .background(p.soft)
+                                                .clipShape(Capsule())
                                             }
-                                        )
-                                    )
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(p.ink)
-                                    .scrollContentBackground(.hidden)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 8)
-                                    .frame(height: max(72, min(320, scriptAreaHeight)))
-                                    .background(p.subtle)
-                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                            .buttonStyle(.plain)
+                                        } else {
+                                            Button {
+                                                scriptPreviewMode.toggle()
+                                            } label: {
+                                                Text(scriptPreviewMode ? "编辑剧本" : "阅读排版")
+                                                    .font(.system(size: 11.5, weight: .medium))
+                                                    .foregroundStyle(p.secondary)
+                                                    .padding(.horizontal, 7)
+                                                    .padding(.vertical, 2)
+                                                    .background(p.soft)
+                                                    .clipShape(Capsule())
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+
+                                    if scriptPreviewMode && !ep.script.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                        ScrollView {
+                                            AnimaMarkdownView(content: ep.script, isUser: false, palette: p)
+                                                .padding(10)
+                                        }
+                                        .frame(height: max(72, min(320, scriptAreaHeight)))
+                                        .background(p.subtle)
+                                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                    } else {
+                                        ZStack(alignment: .topLeading) {
+                                            if ep.script.isEmpty {
+                                                Text("本集尚未生成剧情（你在「世界观」里生成的是全剧总大纲；点右上角「AI 生成本集剧情」即可基于世界观写出本集完整剧情与分镜）…")
+                                                    .font(.system(size: 13))
+                                                    .foregroundStyle(p.muted)
+                                                    .padding(.horizontal, 12)
+                                                    .padding(.vertical, 10)
+                                                    .allowsHitTesting(false)
+                                            }
+                                            TextEditor(
+                                                text: Binding(
+                                                    get: { state.currentEpisode?.script ?? "" },
+                                                    set: { val in
+                                                        state.mutateCurrentProject { p in
+                                                            if epIdx < p.episodes.count { p.episodes[epIdx].script = val }
+                                                        }
+                                                    }
+                                                )
+                                            )
+                                            .font(.system(size: 14))
+                                            .foregroundStyle(p.ink)
+                                            .scrollContentBackground(.hidden)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 8)
+                                        }
+                                        .frame(height: max(72, min(320, scriptAreaHeight)))
+                                        .background(p.subtle)
+                                        .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                    }
                                 }
                                 .frame(minWidth: 160, maxWidth: .infinity)
 

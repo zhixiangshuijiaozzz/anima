@@ -64,6 +64,68 @@ enum AssetKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+struct AssetAngleView: Identifiable, Codable, Equatable, Hashable {
+    var id: String { angleKey }
+    var angleKey: String
+    var label: String
+    var hint: String
+    var imageUrl: String = ""
+    var localRelPath: String = ""
+    var prompt: String = ""
+
+    enum CodingKeys: String, CodingKey {
+        case angleKey, label, hint, imageUrl, localRelPath, prompt
+    }
+
+    init(angleKey: String, label: String, hint: String, imageUrl: String = "", localRelPath: String = "", prompt: String = "") {
+        self.angleKey = angleKey
+        self.label = label
+        self.hint = hint
+        self.imageUrl = imageUrl
+        self.localRelPath = localRelPath
+        self.prompt = prompt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        angleKey = try c.decodeIfPresent(String.self, forKey: .angleKey) ?? "front"
+        label = try c.decodeIfPresent(String.self, forKey: .label) ?? "主视图"
+        hint = try c.decodeIfPresent(String.self, forKey: .hint) ?? ""
+        imageUrl = try c.decodeIfPresent(String.self, forKey: .imageUrl) ?? ""
+        localRelPath = try c.decodeIfPresent(String.self, forKey: .localRelPath) ?? ""
+        prompt = try c.decodeIfPresent(String.self, forKey: .prompt) ?? ""
+    }
+
+    static func defaultSlots(for kind: AssetKind) -> [AssetAngleView] {
+        switch kind {
+        case .character:
+            return [
+                AssetAngleView(angleKey: "turnaround", label: "合并三视图", hint: "一张 16:9 横图同屏展示正面 + 侧面 + 背面标准设定表（锁人设最稳）"),
+                AssetAngleView(angleKey: "front", label: "正面全身", hint: "标准正视图，五官、服装主结构与配饰最清晰（可灵主体库主图）"),
+                AssetAngleView(angleKey: "three_quarter", label: "3/4 立体斜视", hint: "动画出镜率最高的半侧面立体视图，最具光影体积感"),
+                AssetAngleView(angleKey: "side", label: "侧面 90°", hint: "纯侧脸轮廓、鼻梁下颌线、发型厚度与腰间佩挂结构"),
+                AssetAngleView(angleKey: "back", label: "背面 180°", hint: "背部披风、武器背负与发尾结构，拍背影跟拍绝不穿帮"),
+                AssetAngleView(angleKey: "closeup", label: "表情特写", hint: "面部高精度特写与 4 种核心情绪（冷静/警觉/愤怒/隐忍）")
+            ]
+        case .scene:
+            return [
+                AssetAngleView(angleKey: "wide", label: "全景建立", hint: "大远景交代整体空间尺度、建筑风格、主光源与氛围色调"),
+                AssetAngleView(angleKey: "front", label: "主景正面", hint: "面向核心焦点（如主座/渡口主桥/房间正墙）的标准机位"),
+                AssetAngleView(angleKey: "reverse", label: "180° 反打", hint: "背对主景回望（来路/大门/窗景），拍对话正反打必备"),
+                AssetAngleView(angleKey: "left", label: "左翼 90°", hint: "空间左侧结构、侧窗逆光、廊柱或陈设细节"),
+                AssetAngleView(angleKey: "right", label: "右翼 -90°", hint: "空间右侧结构、道具暗区层次与纵深通道"),
+                AssetAngleView(angleKey: "topdown", label: "俯视平面图", hint: "高空垂直俯视布局，明确角色走位、门窗位置与摄影机位")
+            ]
+        case .prop:
+            return [
+                AssetAngleView(angleKey: "front", label: "正面主视", hint: "道具全貌正视图，清晰呈现轮廓比例与材质质感"),
+                AssetAngleView(angleKey: "detail", label: "纹理特写", hint: "铭文、裂纹、器灵纹路与局部工艺微距细节"),
+                AssetAngleView(angleKey: "active", label: "持握/激发态", hint: "人物手持比例对比或能量/灵辉激活时的特效状态")
+            ]
+        }
+    }
+}
+
 struct AssetItem: Identifiable, Codable, Equatable {
     var id: String
     var kind: AssetKind
@@ -75,11 +137,87 @@ struct AssetItem: Identifiable, Codable, Equatable {
     var localRelPath: String = ""
     var klingElementId: String
     var tags: [String]
+    var views: [AssetAngleView] = []
     var createdAt: Double
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, name, summary, prompt, imageUrl, githubUrl, localRelPath, klingElementId, tags, views, createdAt
+    }
+
+    init(
+        id: String,
+        kind: AssetKind,
+        name: String,
+        summary: String,
+        prompt: String,
+        imageUrl: String,
+        githubUrl: String,
+        localRelPath: String = "",
+        klingElementId: String,
+        tags: [String],
+        views: [AssetAngleView] = [],
+        createdAt: Double
+    ) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.summary = summary
+        self.prompt = prompt
+        self.imageUrl = imageUrl
+        self.githubUrl = githubUrl
+        self.localRelPath = localRelPath
+        self.klingElementId = klingElementId
+        self.tags = tags
+        self.views = views
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(String.self, forKey: .id) ?? "asset-\(UUID().uuidString.prefix(8).lowercased())"
+        kind = try c.decodeIfPresent(AssetKind.self, forKey: .kind) ?? .character
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "未命名"
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        prompt = try c.decodeIfPresent(String.self, forKey: .prompt) ?? ""
+        imageUrl = try c.decodeIfPresent(String.self, forKey: .imageUrl) ?? ""
+        githubUrl = try c.decodeIfPresent(String.self, forKey: .githubUrl) ?? ""
+        localRelPath = try c.decodeIfPresent(String.self, forKey: .localRelPath) ?? ""
+        klingElementId = try c.decodeIfPresent(String.self, forKey: .klingElementId) ?? ""
+        tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
+        views = try c.decodeIfPresent([AssetAngleView].self, forKey: .views) ?? []
+        createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? Date().timeIntervalSince1970
+    }
+
+    /// Ensures every asset always exposes the complete set of standard angle slots for its kind
+    var resolvedViews: [AssetAngleView] {
+        var slots = AssetAngleView.defaultSlots(for: kind)
+        let savedMap = Dictionary(uniqueKeysWithValues: views.map { ($0.angleKey, $0) })
+        for idx in slots.indices {
+            if let existing = savedMap[slots[idx].angleKey] {
+                slots[idx].imageUrl = existing.imageUrl
+                slots[idx].localRelPath = existing.localRelPath
+                slots[idx].prompt = existing.prompt
+            }
+        }
+        // Carry legacy primary image into first slot if all slots are still empty
+        let legacyUrl = !githubUrl.isEmpty ? githubUrl : imageUrl
+        if !legacyUrl.isEmpty && !slots.contains(where: { !$0.imageUrl.isEmpty }) && !slots.isEmpty {
+            slots[0].imageUrl = legacyUrl
+            slots[0].localRelPath = localRelPath
+        }
+        return slots
+    }
+
+    var readyAngleCount: Int {
+        resolvedViews.filter { !$0.imageUrl.isEmpty }.count
+    }
 
     var displayImageUrl: String {
         if !githubUrl.isEmpty { return githubUrl }
         if !imageUrl.isEmpty { return imageUrl }
+        if let first = resolvedViews.first(where: { !$0.imageUrl.isEmpty }) {
+            return first.imageUrl
+        }
         return ""
     }
 }
