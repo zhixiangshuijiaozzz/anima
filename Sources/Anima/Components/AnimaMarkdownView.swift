@@ -137,49 +137,80 @@ struct AnimaMarkdownView: View {
                     .strokeBorder(isUser ? palette.onSolid.opacity(0.16) : palette.edge, lineWidth: 0.6)
             )
 
-        case .table(let headers, let rows):
-            ScrollView(.horizontal, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 0) {
-                        ForEach(Array(headers.enumerated()), id: \.offset) { idx, cell in
-                            inlineText(cell)
+        case .table(let headers, let alignments, let rows):
+            let colCount = max(headers.count, rows.map(\.count).max() ?? 0)
+            let borderColor = isUser ? palette.onSolid.opacity(0.20) : palette.edge
+            let headerBg = isUser ? palette.onSolid.opacity(0.14) : palette.soft
+            let stripeBg = subtleBg.opacity(0.55)
+            // Compute balanced per-column max width so every column wraps neatly & aligns 100% straight
+            let colWidths = computeColumnWidths(headers: headers, rows: rows, colCount: colCount)
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
+                    // Header Row
+                    GridRow {
+                        ForEach(0..<colCount, id: \.self) { cIdx in
+                            let text = cIdx < headers.count ? headers[cIdx] : ""
+                            let align = cIdx < alignments.count ? alignments[cIdx] : Alignment.leading
+                            let textAlign: TextAlignment = align == .center ? .center : (align == .trailing ? .trailing : .leading)
+                            inlineText(text)
                                 .font(.system(size: 12.5, weight: .semibold))
                                 .foregroundStyle(titleColor)
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 6)
-                                .frame(minWidth: 84, alignment: .leading)
-                            if idx < headers.count - 1 {
-                                Divider().overlay(palette.edge)
-                            }
+                                .multilineTextAlignment(textAlign)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .frame(width: colWidths[cIdx], alignment: Alignment(horizontal: align.horizontal, vertical: .top))
+                                .frame(maxHeight: .infinity, alignment: Alignment(horizontal: align.horizontal, vertical: .top))
+                                .background(headerBg)
+                                .overlay(alignment: .trailing) {
+                                    if cIdx < colCount - 1 {
+                                        Rectangle().fill(borderColor).frame(width: 0.75)
+                                    }
+                                }
                         }
                     }
-                    .background(isUser ? palette.onSolid.opacity(0.14) : palette.soft)
 
+                    // Data Rows
                     ForEach(Array(rows.enumerated()), id: \.offset) { rIdx, row in
-                        Divider().overlay(palette.edge)
-                        HStack(spacing: 0) {
-                            ForEach(0..<headers.count, id: \.self) { cIdx in
+                        GridRow {
+                            Rectangle()
+                                .fill(borderColor)
+                                .frame(height: 0.75)
+                                .gridCellColumns(colCount)
+                        }
+
+                        GridRow {
+                            ForEach(0..<colCount, id: \.self) { cIdx in
                                 let val = cIdx < row.count ? row[cIdx] : ""
+                                let align = cIdx < alignments.count ? alignments[cIdx] : Alignment.leading
+                                let textAlign: TextAlignment = align == .center ? .center : (align == .trailing ? .trailing : .leading)
                                 inlineText(val)
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(primaryColor)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 6)
-                                    .frame(minWidth: 84, alignment: .leading)
-                                if cIdx < headers.count - 1 {
-                                    Divider().overlay(palette.edge)
-                                }
+                                    .lineSpacing(2)
+                                    .multilineTextAlignment(textAlign)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .frame(width: colWidths[cIdx], alignment: Alignment(horizontal: align.horizontal, vertical: .top))
+                                    .frame(maxHeight: .infinity, alignment: Alignment(horizontal: align.horizontal, vertical: .top))
+                                    .background(rIdx % 2 == 1 ? stripeBg : Color.clear)
+                                    .overlay(alignment: .trailing) {
+                                        if cIdx < colCount - 1 {
+                                            Rectangle().fill(borderColor).frame(width: 0.75)
+                                        }
+                                    }
                             }
                         }
-                        .background(rIdx % 2 == 1 ? subtleBg.opacity(0.5) : Color.clear)
                     }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(borderColor, lineWidth: 0.75)
+                )
             }
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(isUser ? palette.onSolid.opacity(0.18) : palette.edge, lineWidth: 0.6)
-            )
 
         case .divider:
             Rectangle()
@@ -187,6 +218,33 @@ struct AnimaMarkdownView: View {
                 .frame(height: 1)
                 .padding(.vertical, 3)
         }
+    }
+
+    private func computeColumnWidths(headers: [String], rows: [[String]], colCount: Int) -> [CGFloat] {
+        guard colCount > 0 else { return [] }
+        return (0..<colCount).map { col in
+            var maxScore: CGFloat = 0
+            if col < headers.count {
+                maxScore = max(maxScore, visualCharWidth(headers[col]))
+            }
+            for row in rows where col < row.count {
+                maxScore = max(maxScore, visualCharWidth(row[col]))
+            }
+            // Estimate pixel width (~13pt per CJK char + 22pt padding), clamped to clean readable bounds
+            let raw = maxScore * 13.0 + 24.0
+            let maxBound: CGFloat = colCount <= 2 ? 240 : (colCount == 3 ? 210 : 190)
+            return min(maxBound, max(76, raw))
+        }
+    }
+
+    private func visualCharWidth(_ text: String) -> CGFloat {
+        // Strip inline markdown tokens for cleaner width estimation
+        let cleaned = text.replacingOccurrences(of: "[*_`~]", with: "", options: .regularExpression)
+        var units: CGFloat = 0
+        for scalar in cleaned.unicodeScalars {
+            units += scalar.value > 127 ? 1.0 : 0.56
+        }
+        return units
     }
 
     private func inlineText(_ source: String) -> Text {
@@ -212,7 +270,7 @@ enum MarkdownBlock {
     case numberedList([(number: String, text: String)])
     case blockquote(String)
     case codeBlock(language: String, code: String)
-    case table(headers: [String], rows: [[String]])
+    case table(headers: [String], alignments: [Alignment], rows: [[String]])
     case divider
 }
 
@@ -263,6 +321,7 @@ enum MarkdownBlockParser {
             // 4. Table (header line + |---| separator)
             if trimmed.contains("|"), i + 1 < lines.count, isTableSeparator(lines[i + 1]) {
                 let headers = splitTableRow(trimmed)
+                let alignments = parseTableAlignments(lines[i + 1])
                 i += 2
                 var rows: [[String]] = []
                 while i < lines.count {
@@ -271,7 +330,7 @@ enum MarkdownBlockParser {
                     rows.append(splitTableRow(rowTrim))
                     i += 1
                 }
-                blocks.append(.table(headers: headers, rows: rows))
+                blocks.append(.table(headers: headers, alignments: alignments, rows: rows))
                 continue
             }
 
@@ -394,5 +453,16 @@ enum MarkdownBlockParser {
         if s.hasPrefix("|") { s.removeFirst() }
         if s.hasSuffix("|") { s.removeLast() }
         return s.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private static func parseTableAlignments(_ separatorLine: String) -> [Alignment] {
+        splitTableRow(separatorLine).map { cell in
+            let t = cell.trimmingCharacters(in: .whitespaces)
+            let left = t.hasPrefix(":")
+            let right = t.hasSuffix(":")
+            if left && right { return .center }
+            if right { return .trailing }
+            return .leading
+        }
     }
 }

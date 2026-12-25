@@ -57,8 +57,11 @@ struct AnimaApp: App {
 
 struct AnimaRootView: View {
     @ObservedObject var state: AppState
+    @AppStorage("anima.sidebarWidth") private var sidebarWidth: Double = 244
+    @AppStorage("anima.directorWidth") private var directorWidth: Double = 390
 
     var body: some View {
+        let p = state.palette
         ZStack {
             NexusAuroraBackground(isDark: state.config.isDarkMode)
 
@@ -71,18 +74,34 @@ struct AnimaRootView: View {
                         .padding(.top, 4)
                         .padding(.bottom, 6)
                 } else {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 0) {
                         if state.currentProject != nil && state.activeTab != .settings {
                             EpisodeSidebarView(state: state)
-                                .frame(width: 244)
+                                .frame(width: max(180, min(380, sidebarWidth)))
+
+                            VerticalSplitHandle(
+                                value: $sidebarWidth,
+                                range: 180...380,
+                                defaultValue: 244,
+                                invertDelta: false,
+                                palette: p
+                            )
                         }
 
                         mainWorkspace
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
 
                         if state.currentProject != nil && state.directorOpen {
+                            VerticalSplitHandle(
+                                value: $directorWidth,
+                                range: 280...680,
+                                defaultValue: 390,
+                                invertDelta: true,
+                                palette: p
+                            )
+
                             DirectorPanelView(state: state)
-                                .frame(width: 378)
+                                .frame(width: max(280, min(680, directorWidth)))
                         }
                     }
                     .padding(.horizontal, 10)

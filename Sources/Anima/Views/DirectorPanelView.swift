@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 struct DirectorPanelView: View {
     @ObservedObject var state: AppState
+    @AppStorage("anima.directorComposerHeight") private var composerHeight: Double = 74
     @State private var attachments: [AttachedImage] = []
     @State private var expandedThinkingIds: Set<String> = []
     @State private var reuploadingUrl: String? = nil
@@ -128,6 +129,16 @@ struct DirectorPanelView: View {
                 .padding(.vertical, 6)
             }
 
+            // Drag handle to resize composer height
+            HorizontalSplitHandle(
+                value: $composerHeight,
+                range: 56...280,
+                defaultValue: 74,
+                invertDelta: true,
+                palette: p
+            )
+            .padding(.horizontal, 14)
+
             // Floating Glass Composer (Shadow-elevated, zero hard border)
             VStack(alignment: .leading, spacing: 6) {
                 if !attachments.isEmpty {
@@ -174,7 +185,7 @@ struct DirectorPanelView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(p.ink)
                             .scrollContentBackground(.hidden)
-                            .frame(minHeight: 54, maxHeight: 112)
+                            .frame(height: max(56, min(280, composerHeight)))
                     }
 
                     HStack(spacing: 6) {

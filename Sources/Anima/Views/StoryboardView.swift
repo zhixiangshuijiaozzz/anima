@@ -3,6 +3,8 @@ import SwiftUI
 
 struct StoryboardView: View {
     @ObservedObject var state: AppState
+    @AppStorage("anima.scriptAreaHeight") private var scriptAreaHeight: Double = 96
+    @AppStorage("anima.styleBoxWidth") private var styleBoxWidth: Double = 240
     @State private var shotCount: Int = 6
     @State private var scriptExpanded: Bool = true
     @State private var uploadingShotId: String? = nil
@@ -142,54 +144,73 @@ struct StoryboardView: View {
                     }
 
                     if scriptExpanded {
-                        HStack(alignment: .top, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("剧本")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(p.muted)
-                                    .padding(.leading, 2)
-                                TextEditor(
-                                    text: Binding(
-                                        get: { state.currentEpisode?.script ?? "" },
-                                        set: { val in
-                                            state.mutateCurrentProject { p in
-                                                if epIdx < p.episodes.count { p.episodes[epIdx].script = val }
+                        VStack(spacing: 0) {
+                            HStack(alignment: .top, spacing: 0) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("剧本")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(p.muted)
+                                        .padding(.leading, 2)
+                                    TextEditor(
+                                        text: Binding(
+                                            get: { state.currentEpisode?.script ?? "" },
+                                            set: { val in
+                                                state.mutateCurrentProject { p in
+                                                    if epIdx < p.episodes.count { p.episodes[epIdx].script = val }
+                                                }
                                             }
-                                        }
+                                        )
                                     )
-                                )
-                                .font(.system(size: 14))
-                                .foregroundStyle(p.ink)
-                                .scrollContentBackground(.hidden)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 8)
-                                .frame(height: 92)
-                                .background(p.subtle)
-                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                            }
-                            .frame(maxWidth: .infinity)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(p.ink)
+                                    .scrollContentBackground(.hidden)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 8)
+                                    .frame(height: max(72, min(320, scriptAreaHeight)))
+                                    .background(p.subtle)
+                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                }
+                                .frame(minWidth: 160, maxWidth: .infinity)
 
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("画风")
-                                    .font(.system(size: 12.5, weight: .semibold))
-                                    .foregroundStyle(p.muted)
-                                    .padding(.leading, 2)
-                                TextEditor(
-                                    text: Binding(
-                                        get: { state.currentProject?.visualStyle ?? "" },
-                                        set: { val in state.mutateCurrentProject { $0.visualStyle = val } }
-                                    )
+                                VerticalSplitHandle(
+                                    value: $styleBoxWidth,
+                                    range: 150...420,
+                                    defaultValue: 240,
+                                    invertDelta: true,
+                                    palette: p
                                 )
-                                .font(.system(size: 14))
-                                .foregroundStyle(p.body)
-                                .scrollContentBackground(.hidden)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 8)
-                                .frame(height: 92)
-                                .background(p.subtle)
-                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                .frame(height: max(72, min(320, scriptAreaHeight)) + 20)
+
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("画风")
+                                        .font(.system(size: 12.5, weight: .semibold))
+                                        .foregroundStyle(p.muted)
+                                        .padding(.leading, 2)
+                                    TextEditor(
+                                        text: Binding(
+                                            get: { state.currentProject?.visualStyle ?? "" },
+                                            set: { val in state.mutateCurrentProject { $0.visualStyle = val } }
+                                        )
+                                    )
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(p.body)
+                                    .scrollContentBackground(.hidden)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 8)
+                                    .frame(height: max(72, min(320, scriptAreaHeight)))
+                                    .background(p.subtle)
+                                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                }
+                                .frame(width: max(150, min(420, styleBoxWidth)))
                             }
-                            .frame(width: 240)
+
+                            HorizontalSplitHandle(
+                                value: $scriptAreaHeight,
+                                range: 72...320,
+                                defaultValue: 96,
+                                invertDelta: false,
+                                palette: p
+                            )
                         }
                     }
                 }
